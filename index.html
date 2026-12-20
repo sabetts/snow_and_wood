@@ -3004,9 +3004,11 @@ function buildDoorMesh() {
   const mb = new MeshBuilder();
   const plank = [1.06, 0.85, 0.62], plank2 = [0.92, 0.73, 0.53], dark = [0.62, 0.5, 0.39], iron = [0.42, 0.42, 0.46];
   // hinge is at local x=0, panel extends toward +x
-  const w = SITE.doorHalf * 2 - 0.04;
+  const w = SITE.doorHalf * 2 + 0.02;
+  // overlapping planks over a solid backing board: no daylight slits through the closed door
+  mb.box(w / 2, 1.06, -0.03, w, 2.04, 0.035, TILE.WOOD, tint(plank2, 0.72), { uvScale: 1.3 });
   for (let i = 0; i < 4; i++) {
-    mb.box(w * (i + 0.5) / 4, 1.06, 0, w / 4 - 0.025, 2.06, 0.085, TILE.WOOD, i % 2 ? plank : plank2, { uvScale: 1.2 });
+    mb.box(w * (i + 0.5) / 4, 1.06, 0, w / 4 + 0.014, 2.06, 0.085, TILE.WOOD, i % 2 ? plank : plank2, { uvScale: 1.2 });
   }
   // ledges + diagonal brace
   mb.box(w / 2, 0.42, 0.055, w - 0.08, 0.14, 0.05, TILE.WOOD, dark, { uvScale: 1 });
@@ -3130,7 +3132,7 @@ function rebuildCabinMesh() {
     mb.box(0, 0, 0, wRoof, 0.17, slope + 0.14, TILE.SHINGLE, tint(roofCol, 0.93), { uvScale: 2.2 });
     mb.pop();
     // ridge cap: sits inside the shingle width with wood-toned ends so no pale nub pokes out
-    addRoundLog(mb, [-hw - 0.46, yRidge + 0.26, 0], [hw + 0.46, yRidge + 0.26, 0], 0.11, TILE.BARK, [0.8, 0.66, 0.5], [0.86, 0.7, 0.5], 7);
+    addRoundLog(mb, [-hw - 0.43, yRidge + 0.19, 0], [hw + 0.43, yRidge + 0.19, 0], 0.1, TILE.BARK, [0.72, 0.58, 0.43], [0.55, 0.44, 0.32], 7);
     // inner wall plates under both gables + gable triangles dropped into the top logs: seals the side-wall seams
     for (const sx of [-1, 1]) {
       mb.box(sx * (hw - 0.13), wallTopY - 0.01, 0, 0.2, 0.26, hd * 2 + 0.06, TILE.WOOD, [0.86, 0.7, 0.52], { uvScale: 1.7 });
@@ -5338,7 +5340,7 @@ function renderCraftModal(opts) {
   let h = '';
   // full satchel summary (also exposes every count that the compact touch HUD caps behind "+N")
   const sat = INV_ORDER.filter(k => (G.inv[k] || 0) > 0).map(k => `<span class="sat-chip">${iconHTML(k)}${G.inv[k]}</span>`).join('');
-  h += `<div class="satchel-row"><span class="sat-label">Satchel</span>${sat || '<span class="sat-empty">empty</span>'}</div>`;
+  h += `<div class="satchel-row"><span class="sat-label">Carrying</span>${sat || '<span class="sat-empty">nothing yet</span>'}</div>`;
   // provisions
   h += `<div class="sec-head"><h3>Provisions</h3><span class="sec-note">${Math.round(G.health)} / 100 vitality</span></div><div class="recipe-grid provisions">`;
   const provs = [['berries', 'Berries', '+18 vitality'], ['meat', 'Raw Meat', '+10 · cook it at a hearth'], ['cooked', 'Cooked Meat', '+55 · warms you through']];

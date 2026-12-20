@@ -342,7 +342,7 @@ function renderCraftModal(opts) {
   let h = '';
   // full satchel summary (also exposes every count that the compact touch HUD caps behind "+N")
   const sat = INV_ORDER.filter(k => (G.inv[k] || 0) > 0).map(k => `<span class="sat-chip">${iconHTML(k)}${G.inv[k]}</span>`).join('');
-  h += `<div class="satchel-row"><span class="sat-label">Satchel</span>${sat || '<span class="sat-empty">empty</span>'}</div>`;
+  h += `<div class="satchel-row"><span class="sat-label">Carrying</span>${sat || '<span class="sat-empty">nothing yet</span>'}</div>`;
   // provisions
   h += `<div class="sec-head"><h3>Provisions</h3><span class="sec-note">${Math.round(G.health)} / 100 vitality</span></div><div class="recipe-grid provisions">`;
   const provs = [['berries', 'Berries', '+18 vitality'], ['meat', 'Raw Meat', '+10 · cook it at a hearth'], ['cooked', 'Cooked Meat', '+55 · warms you through']];
