@@ -176,6 +176,12 @@ npm run test:mobile      # mobile + input-mode specs
 
 The headless config uses software WebGL (`--enable-unsafe-swiftshader`, `DISPLAY` removed) so it runs on headless CI; the game itself is tuned for real GPUs at 60 fps. If Chromium's system libraries are missing on Linux, run `npx playwright install --with-deps chromium` once.
 
+## Deployment
+
+`.github/workflows/pages.yml` rebuilds `index.html` from `src/` and deploys it as a GitHub Pages artifact on pushes to `main` or `master`, plus manual runs from the Actions tab.
+
+To enable it on the GitHub side: **Settings → Pages → Build and deployment → Source: GitHub Actions**, then push (or run the **Deploy to GitHub Pages** workflow manually). No build dependencies are installed in CI — `build.mjs` only uses Node built-ins.
+
 ## Notes
 
 - Third-person camera only; the game uses drag-to-look rather than pointer lock so it behaves the same on desktop, touch and remote sessions.
