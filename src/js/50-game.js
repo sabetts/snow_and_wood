@@ -231,8 +231,8 @@ function renderFrame() {
   const doorM = getDoorMatrix();
   const statics = [
     { mesh: World.meshes.terrain, matrix: IDENT },
-    { mesh: World.meshes.staticMesh, matrix: IDENT },
-    { mesh: World.chopMesh, matrix: IDENT },
+    { mesh: World.meshes.staticMesh, matrix: IDENT, cut: true },
+    { mesh: World.chopMesh, matrix: IDENT, cut: true },
     { mesh: World.cabinMesh, matrix: IDENT }
   ];
   // ---- static shadow map (cached until the world changes) ----
@@ -286,6 +286,29 @@ function renderFrame() {
   gl.uniform1f(mp.u.uShadowSize, R.shadowSize);
   gl.uniformMatrix4fv(mp.u.uShadowMat, false, Game.staticVP);
   gl.uniformMatrix4fv(mp.u.uShadowDynMat, false, Game.dynVP);
+  // see-through window: world geometry between the orbit camera and the hero dissolves around the hero
+  let cutOn = 0, cutX = 0, cutY = 0, cutR = 1, cutPX = 0, cutPY = 0, cutPZ = 0;
+  if (G.state !== 'intro') {
+    cutPX = Player.pos.x; cutPY = Player.pos.y + 1.0; cutPZ = Player.pos.z;
+    const vp = cam.vp;
+    const cx = vp[0] * cutPX + vp[4] * cutPY + vp[8] * cutPZ + vp[12];
+    const cy = vp[1] * cutPX + vp[5] * cutPY + vp[9] * cutPZ + vp[13];
+    const cw = vp[3] * cutPX + vp[7] * cutPY + vp[11] * cutPZ + vp[15];
+    if (cw > 0.2) {
+      const nx = cx / cw, ny = cy / cw;
+      if (nx > -1.25 && nx < 1.25 && ny > -1.25 && ny < 1.25) {
+        const ed = Math.hypot(cutPX - cam.pos[0], cutPY - cam.pos[1], cutPZ - cam.pos[2]);
+        const hPx = (1.9 * R.H) / (2 * Math.max(0.2, ed) * Math.tan(cam.fov * PI / 360));
+        cutX = (nx * 0.5 + 0.5) * R.W; cutY = (ny * 0.5 + 0.5) * R.H;
+        cutR = clamp(hPx * 0.54, R.H * 0.065, R.H * 0.21);
+        cutOn = 1;
+      }
+    }
+  }
+  gl.uniform3f(mp.u.uCutPos, cutPX, cutPY, cutPZ);
+  gl.uniform3f(mp.u.uCutInfo, cutX, cutY, cutR);
+  gl.uniform1f(mp.u.uCutOn, cutOn);
+  gl.uniform1f(mp.u.uStipple, 1.0);
   // point lights (hearth flicker + lantern)
   const lp = new Float32Array(16), lc = new Float32Array(12);
   let li = 0;

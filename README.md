@@ -24,7 +24,7 @@ On a phone, open the same URL (or `?touch=1` on desktop to preview the touch UI)
 | Input | Action |
 | --- | --- |
 | `W` `A` `S` `D` / arrows | Move (camera-relative) |
-| `Shift` | Run |
+| Double-tap `W` (or `↑`) | Run while holding forward (`Shift` still works as a fallback) |
 | `Space` | Jump |
 | Mouse drag | Look around |
 | Mouse wheel | Zoom camera |

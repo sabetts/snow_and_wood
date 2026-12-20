@@ -38,7 +38,13 @@ uniform vec3 uCamPos, uSunDir, uSunCol, uSkyCol, uGndCol, uFogCol;
 uniform float uFogDens, uTime, uEmissiveBoost, uShadowOn, uShadowDynSize, uShadowSize;
 uniform vec4 uLPos[4];
 uniform vec3 uLCol[4];
+uniform vec3 uCutPos;   // hero chest world position
+uniform vec3 uCutInfo;  // xy = hero screen pixel, z = window radius in pixels
+uniform float uCutOn;   // 1 for world shells that may occlude the hero
+uniform float uStipple; // < 1 dithered fade for the hero rig when the camera is squeezed in
 out vec4 outColor;
+
+float ignNoise(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 float shadowAt(sampler2DShadow sm, mat4 mat, vec3 p, vec3 n, float ndl, float texel){
   vec4 sc = mat * vec4(p + n * 0.10, 1.0);
@@ -56,6 +62,19 @@ float shadowAt(sampler2DShadow sm, mat4 mat, vec3 p, vec3 n, float ndl, float te
 }
 
 void main(){
+  if(uStipple < 0.995 && ignNoise(gl_FragCoord.xy + 7.0) > uStipple) discard;
+  if(uCutOn > 0.5){
+    vec2 q = (gl_FragCoord.xy - uCutInfo.xy) / max(uCutInfo.z, 1.0);
+    float rr = length(q);
+    if(rr < 1.0){
+      // dissolve anything sitting between the camera and the hero inside a soft round window
+      float dP = length(uCutPos - uCamPos), dF = length(vPos - uCamPos);
+      if(dF < dP - 0.5){
+        float cov = smoothstep(1.0, 0.42, rr);
+        if(ignNoise(gl_FragCoord.xy) < cov) discard;
+      }
+    }
+  }
   vec3 N = normalize(vNor);
   if(!gl_FrontFacing) N = -N;
   vec3 base;

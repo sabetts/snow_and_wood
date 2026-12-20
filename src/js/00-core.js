@@ -196,7 +196,8 @@ function m3normalMat(m) {
   const G = b * f - c * e, H = -(a * f - c * d), I = a * e - b * d;
   let det = a * A + b * B + c * C;
   det = det === 0 ? 1 : 1 / det;
-  return new Float32Array([A * det, D * det, G * det, B * det, E * det, H * det, C * det, F * det, I * det]);
+  // column-major: columns are (A,B,C), (D,E,F), (G,H,I) — the cofactor matrix is the inverse-transpose
+  return new Float32Array([A * det, B * det, C * det, D * det, E * det, F * det, G * det, H * det, I * det]);
 }
 
 function approach(v, t, d) { return v < t ? Math.min(t, v + d) : Math.max(t, v - d); }

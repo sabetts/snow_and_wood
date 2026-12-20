@@ -7,7 +7,63 @@ test.describe('Snow & Wood — input modality', () => {
     await expect(page.locator('body')).not.toHaveClass(/touch/);
     await expect(page.locator('#touchUI')).toBeHidden();
     await expect(page.locator('#introControls')).toContainText('W A S D');
-    await expect(page.locator('#introControls')).toContainText('Shift');
+    await expect(page.locator('#introControls')).toContainText('double-tap W');
+  });
+
+  test('double-tap forward runs while forward is held; single tap walks, releasing or pulling back cancels, Shift still runs', async ({ page }) => {
+    await loadGame(page);
+    await page.locator('#startBtn').click();
+    await page.waitForFunction(() => window.__sw.G.state === 'playing');
+    const state = () => page.evaluate(() => ({ sprint: window.__sw.Input.sprint, latch: window.__sw.TouchUI.runLatch }));
+    // Dispatch key events in-page in one task so the two taps land inside the 320 ms window even when
+    // software WebGL makes cross-process Playwright keystrokes slow.
+    const down = (code) => page.evaluate((c) => window.dispatchEvent(new KeyboardEvent('keydown', { code: c, bubbles: true })), code);
+    const up = (code) => page.evaluate((c) => window.dispatchEvent(new KeyboardEvent('keyup', { code: c, bubbles: true })), code);
+    const doubleTapDown = (code) => page.evaluate((c) => {
+      const send = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: c, bubbles: true }));
+      send('keydown'); send('keyup');
+      const t = performance.now(); while (performance.now() - t < 50) { /* realistic tap gap */ }
+      send('keydown');
+    }, code);
+    // a single hold walks
+    await down('KeyW');
+    await page.waitForFunction(() => window.__sw.Input.moveZ > 0.5, null, { timeout: 5000 });
+    expect((await state()).sprint).toBe(false);
+    await up('KeyW');
+    await page.waitForFunction(() => window.__sw.Input.moveZ === 0, null, { timeout: 5000 });
+    await page.waitForTimeout(420); // outside the double-tap window
+    // two fresh forward presses inside the window latch the run while W stays held
+    await doubleTapDown('KeyW');
+    await page.waitForFunction(() => window.__sw.Input.sprint === true, null, { timeout: 5000 });
+    expect((await state()).latch).toBe(true);
+    // sidestepping with D keeps running
+    await down('KeyD');
+    await page.waitForFunction(() => window.__sw.Input.moveX > 0.5, null, { timeout: 5000 });
+    expect((await state()).sprint).toBe(true);
+    await up('KeyD');
+    // releasing forward cancels the run; a single fresh hold walks again
+    await up('KeyW');
+    await page.waitForFunction(() => window.__sw.Input.sprint === false && window.__sw.TouchUI.runLatch === false, null, { timeout: 5000 });
+    await page.waitForTimeout(420);
+    await down('KeyW');
+    await page.waitForFunction(() => window.__sw.Input.moveZ > 0.5, null, { timeout: 5000 });
+    expect((await state()).sprint).toBe(false);
+    await up('KeyW');
+    await page.waitForTimeout(420);
+    // double-tap, then pulling back cancels immediately
+    await doubleTapDown('KeyW');
+    await page.waitForFunction(() => window.__sw.Input.sprint === true, null, { timeout: 5000 });
+    await down('KeyS');
+    await page.waitForFunction(() => window.__sw.Input.sprint === false, null, { timeout: 5000 });
+    await up('KeyS');
+    await up('KeyW');
+    // Shift remains a silent fallback (real trusted keystrokes)
+    await page.keyboard.down('ShiftLeft');
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(() => window.__sw.Input.sprint === true, null, { timeout: 5000 });
+    await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
+    await expectClean(page);
   });
 
   test('touch input switches the UI to touch mode; a keyboard press switches it back', async ({ page }) => {

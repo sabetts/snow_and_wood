@@ -108,8 +108,12 @@ class MeshBuilder {
   }
   box(cx, cy, cz, sx, sy, sz, tile, col, opts) {
     opts = opts || {};
-    const rotY = opts.rotY || 0;
-    this.push(m4mul(m4translate(cx, cy, cz), rotY ? m4rotY(rotY) : m4id()));
+    const rotX = opts.rotX || 0, rotY = opts.rotY || 0, rotZ = opts.rotZ || 0;
+    let bm = m4translate(cx, cy, cz);
+    if (rotY) bm = m4mul(bm, m4rotY(rotY));
+    if (rotX) bm = m4mul(bm, m4rotX(rotX));
+    if (rotZ) bm = m4mul(bm, m4rotZ(rotZ));
+    this.push(bm);
     const hx = sx / 2, hy = sy / 2, hz = sz / 2;
     const s = opts.uvScale || 2.5, off = opts.uvOff || [0, 0], em = opts.emit || 0;
     const shade = opts.shade !== false;

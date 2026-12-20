@@ -290,6 +290,8 @@ function drawMainCalls(gl, calls) {
     const c = calls[i];
     if (!c.mesh || !c.mesh.count) continue;
     gl.uniformMatrix4fv(R.progs.main.u.uModel, false, c.matrix || ident);
+    gl.uniform1f(R.progs.main.u.uStipple, c.fade === undefined ? 1 : c.fade);
+    gl.uniform1f(R.progs.main.u.uCutOn, c.cut ? 1 : 0);
     gl.bindVertexArray(c.mesh.vao);
     gl.drawElements(gl.TRIANGLES, c.mesh.count, gl.UNSIGNED_INT, 0);
   }

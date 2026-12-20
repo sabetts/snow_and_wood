@@ -42,7 +42,7 @@ function iconHTML(name, extraClass) {
 
 const TouchUI = {
   mode: 'desktop', joyId: null, lookId: null, lookLastX: 0, lookLastY: 0,
-  joyX: 0, joyY: 0, joyLen: 0, keys: {}, debug: false, debugTimer: 0, started: false, forced: false,
+  joyX: 0, joyY: 0, joyLen: 0, keys: {}, runLatch: false, fwdTapAt: 0, debug: false, debugTimer: 0, started: false, forced: false,
   promptSig: '', lastChipSig: ''
 };
 
@@ -65,7 +65,7 @@ function renderIntroControls() {
     const sub = document.getElementById('introSub');
     if (sub) sub.textContent = 'You have nothing but your hands. The woods have everything else.';
   } else {
-    el.innerHTML = '<span><b>W A S D</b>move</span><span><b>Shift</b>run</span><span><b>Space</b>jump</span><span><b>drag</b>look</span><span><b>E</b>use</span><span><b>C</b>craft</span><span><b>F</b>eat</span><span><b>M</b>sound</span>';
+    el.innerHTML = '<span><b>W A S D</b>move</span><span><b>double-tap W</b>run</span><span><b>Space</b>jump</span><span><b>drag</b>look</span><span><b>E</b>use</span><span><b>C</b>craft</span><span><b>F</b>eat</span><span><b>M</b>sound</span>';
   }
 }
 
@@ -78,6 +78,7 @@ function setInputMode(mode) {
     const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = '';
   }
   TouchUI.lookId = null; Input.dragging = false;
+  TouchUI.runLatch = false; TouchUI.fwdTapAt = 0;
   TouchUI.lastChipSig = null; TouchUI.promptSig = '';
   renderIntroControls();
   if (R.gl) resizeRenderer(mode === 'touch');
@@ -183,6 +184,12 @@ function setupUI() {
     if (e.repeat) { TouchUI.keys[e.code] = true; return; }
     TouchUI.keys[e.code] = true;
     if (e.code === 'Space') { Input.jumpPressed = true; AudioSys.resume(); }
+    else if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+      // double-tap forward to run: the second fresh press inside the window latches sprint while forward is held
+      const now = performance.now();
+      if (now - TouchUI.fwdTapAt <= 320) { TouchUI.runLatch = true; TouchUI.fwdTapAt = 0; }
+      else TouchUI.fwdTapAt = now;
+    }
     else if (e.code === 'KeyE') { doInteract(); }
     else if (e.code === 'KeyC' || e.code === 'Tab') { e.preventDefault(); openModal('craft'); }
     else if (e.code === 'KeyF') { if (G.state === 'playing') eatBestFood(); }
@@ -190,7 +197,7 @@ function setupUI() {
     if (TouchUI.debug) handleDebugKey(e);
   });
   window.addEventListener('keyup', (e) => { TouchUI.keys[e.code] = false; });
-  window.addEventListener('blur', () => { TouchUI.keys = {}; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; Input.dragging = false; Input.moveX = 0; Input.moveZ = 0; });
+  window.addEventListener('blur', () => { TouchUI.keys = {}; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.runLatch = false; TouchUI.fwdTapAt = 0; Input.dragging = false; Input.moveX = 0; Input.moveZ = 0; });
 
   // ------------------------------ mouse look / wheel ------------------------
   let lastMouse = { x: 0, y: 0 };
@@ -288,10 +295,15 @@ function updateInput() {
   let mx = kx + (TouchUI.mode === 'touch' ? TouchUI.joyX : 0);
   let mz = kz + (TouchUI.mode === 'touch' ? TouchUI.joyZ : 0);
   Input.moveX = clamp(mx, -1, 1); Input.moveZ = clamp(mz, -1, 1);
-  Input.sprint = !!(K.ShiftLeft || K.ShiftRight || (TouchUI.mode === 'touch' && TouchUI.joyLen > 0.86));
+  // run: double-tapped forward key latches while forward is still held (Shift kept as a silent fallback);
+  // touch keeps its analog rim-push sprint
+  const fwdHeld = !!(K.KeyW || K.ArrowUp) && !(K.KeyS || K.ArrowDown);
+  if (!fwdHeld) TouchUI.runLatch = false;
+  Input.sprint = !!(K.ShiftLeft || K.ShiftRight || (fwdHeld && TouchUI.runLatch) || (TouchUI.mode === 'touch' && TouchUI.joyLen > 0.86));
 }
 function clearInputs() {
   TouchUI.keys = {};
+  TouchUI.runLatch = false; TouchUI.fwdTapAt = 0;
   Input.moveX = 0; Input.moveZ = 0; Input.sprint = false; Input.lookDX = 0; Input.lookDY = 0; Input.jumpPressed = false; Input.dragging = false;
   TouchUI.joyId = null; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.lookId = null;
   const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = 'translate(0px, 0px)';

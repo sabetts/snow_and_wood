@@ -501,7 +501,8 @@ function m3normalMat(m) {
   const G = b * f - c * e, H = -(a * f - c * d), I = a * e - b * d;
   let det = a * A + b * B + c * C;
   det = det === 0 ? 1 : 1 / det;
-  return new Float32Array([A * det, D * det, G * det, B * det, E * det, H * det, C * det, F * det, I * det]);
+  // column-major: columns are (A,B,C), (D,E,F), (G,H,I) — the cofactor matrix is the inverse-transpose
+  return new Float32Array([A * det, B * det, C * det, D * det, E * det, F * det, G * det, H * det, I * det]);
 }
 
 function approach(v, t, d) { return v < t ? Math.min(t, v + d) : Math.max(t, v - d); }
@@ -864,8 +865,12 @@ class MeshBuilder {
   }
   box(cx, cy, cz, sx, sy, sz, tile, col, opts) {
     opts = opts || {};
-    const rotY = opts.rotY || 0;
-    this.push(m4mul(m4translate(cx, cy, cz), rotY ? m4rotY(rotY) : m4id()));
+    const rotX = opts.rotX || 0, rotY = opts.rotY || 0, rotZ = opts.rotZ || 0;
+    let bm = m4translate(cx, cy, cz);
+    if (rotY) bm = m4mul(bm, m4rotY(rotY));
+    if (rotX) bm = m4mul(bm, m4rotX(rotX));
+    if (rotZ) bm = m4mul(bm, m4rotZ(rotZ));
+    this.push(bm);
     const hx = sx / 2, hy = sy / 2, hz = sz / 2;
     const s = opts.uvScale || 2.5, off = opts.uvOff || [0, 0], em = opts.emit || 0;
     const shade = opts.shade !== false;
@@ -1237,7 +1242,13 @@ uniform vec3 uCamPos, uSunDir, uSunCol, uSkyCol, uGndCol, uFogCol;
 uniform float uFogDens, uTime, uEmissiveBoost, uShadowOn, uShadowDynSize, uShadowSize;
 uniform vec4 uLPos[4];
 uniform vec3 uLCol[4];
+uniform vec3 uCutPos;   // hero chest world position
+uniform vec3 uCutInfo;  // xy = hero screen pixel, z = window radius in pixels
+uniform float uCutOn;   // 1 for world shells that may occlude the hero
+uniform float uStipple; // < 1 dithered fade for the hero rig when the camera is squeezed in
 out vec4 outColor;
+
+float ignNoise(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 float shadowAt(sampler2DShadow sm, mat4 mat, vec3 p, vec3 n, float ndl, float texel){
   vec4 sc = mat * vec4(p + n * 0.10, 1.0);
@@ -1255,6 +1266,19 @@ float shadowAt(sampler2DShadow sm, mat4 mat, vec3 p, vec3 n, float ndl, float te
 }
 
 void main(){
+  if(uStipple < 0.995 && ignNoise(gl_FragCoord.xy + 7.0) > uStipple) discard;
+  if(uCutOn > 0.5){
+    vec2 q = (gl_FragCoord.xy - uCutInfo.xy) / max(uCutInfo.z, 1.0);
+    float rr = length(q);
+    if(rr < 1.0){
+      // dissolve anything sitting between the camera and the hero inside a soft round window
+      float dP = length(uCutPos - uCamPos), dF = length(vPos - uCamPos);
+      if(dF < dP - 0.5){
+        float cov = smoothstep(1.0, 0.42, rr);
+        if(ignNoise(gl_FragCoord.xy) < cov) discard;
+      }
+    }
+  }
   vec3 N = normalize(vNor);
   if(!gl_FrontFacing) N = -N;
   vec3 base;
@@ -1754,6 +1778,8 @@ function drawMainCalls(gl, calls) {
     const c = calls[i];
     if (!c.mesh || !c.mesh.count) continue;
     gl.uniformMatrix4fv(R.progs.main.u.uModel, false, c.matrix || ident);
+    gl.uniform1f(R.progs.main.u.uStipple, c.fade === undefined ? 1 : c.fade);
+    gl.uniform1f(R.progs.main.u.uCutOn, c.cut ? 1 : 0);
     gl.bindVertexArray(c.mesh.vao);
     gl.drawElements(gl.TRIANGLES, c.mesh.count, gl.UNSIGNED_INT, 0);
   }
@@ -3395,13 +3421,19 @@ function buildCarryMeshes() {
 function buildDogRig() {
   const D = Rigs.dog;
   D.body = buildPart(mb => {
-    // torso (origin = chest-height body centre), forward +Z
-    mb.sphere(0, 0, -0.02, 0.185, 0.19, 0.37, 10, 7, TILE.FUR, C_BLACK, { uvScale: 1.1 });
-    // white chest and collar ruff
-    mb.sphere(0, -0.045, 0.25, 0.155, 0.165, 0.16, 8, 6, TILE.FUR, C_WHITE, { uvScale: 1.0 });
-    mb.sphere(0, 0.08, 0.28, 0.14, 0.135, 0.125, 8, 6, TILE.FUR, C_WHITE, { uvScale: 1.0 });
-    // back saddle sheen
-    mb.sphere(0, 0.06, -0.12, 0.175, 0.15, 0.28, 8, 5, TILE.FUR, tint(C_BLACK, 1.15), { uvScale: 1.1 });
+    // torso (origin = chest-height body centre), forward +Z. White bib and back sheen are painted on the
+    // sphere grid instead of stacking near-tangent spheres, so no jagged see-through patches appear.
+    mb.sphere(0, 0, -0.02, 0.185, 0.19, 0.37, 10, 7, TILE.FUR, C_BLACK, {
+      uvScale: 1.1,
+      colFn: (i, j) => {
+        const phi = -PI / 2 + PI * (i + 0.5) / 7;
+        // only the front column of faces goes white (a clean bib down the chest, no flank panel)
+        if (j === 2 && Math.sin(phi) < 0.42) return C_WHITE;
+        return C_BLACK;
+      }
+    });
+    // white chest ruff: sits clearly in front of the black torso so its outline is clean
+    mb.sphere(0, -0.06, 0.29, 0.148, 0.155, 0.12, 8, 6, TILE.FUR, C_WHITE, { uvScale: 1.0 });
     // red collar + brass tag
     mb.push(m4mul(m4translate(0, 0.055, 0.31), m4rotX(1.02)));
     mb.lathe(0, -0.035, 0, [[0.132, 0], [0.15, 0.022], [0.15, 0.055], [0.132, 0.078]], 10, TILE.FUR, C_COLLAR, { caps: false, uvScale: 0.7 });
@@ -3409,25 +3441,30 @@ function buildDogRig() {
     mb.sphere(0, -0.075, 0.375, 0.03, 0.035, 0.022, 6, 4, TILE.ORE, [1.1, 0.86, 0.38], { emit: 0.12, uvScale: 0.4 });
   });
   D.head = buildPart(mb => {
-    // pivot at back of skull, mesh extends forward +Z
-    mb.sphere(0, 0.045, 0.065, 0.16, 0.155, 0.165, 9, 7, TILE.FUR, C_BLACK, { uvScale: 1.0 });
-    // white blaze up the forehead
-    mb.sphere(0, 0.105, 0.155, 0.065, 0.1, 0.11, 7, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
-    // muzzle + cheeks
-    mb.sphere(0, 0.0, 0.215, 0.085, 0.075, 0.125, 8, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
-    mb.sphere(-0.055, -0.01, 0.19, 0.055, 0.055, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
-    mb.sphere(0.055, -0.01, 0.19, 0.055, 0.055, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
+    // pivot at back of skull, mesh extends forward +Z. The white blaze is painted up the front of the
+    // skull grid (no overlapping white sphere to z-fight/jag against the black head).
+    mb.sphere(0, 0.045, 0.065, 0.16, 0.155, 0.165, 9, 7, TILE.FUR, C_BLACK, {
+      uvScale: 1.0,
+      colFn: (i, j) => {
+        const phi = -PI / 2 + PI * (i + 0.5) / 7, th = TAU * (j + 0.5) / 9;
+        const dy = Math.sin(phi), dz = Math.cos(phi) * Math.sin(th), dx = Math.cos(phi) * Math.cos(th);
+        if (dz > 0.3 && Math.abs(dx) < 0.45 && dy > -0.5) return C_WHITE; // forehead blaze
+        return C_BLACK;
+      }
+    });
+    // muzzle + cheeks (sit clearly proud of the skull)
+    mb.sphere(0, 0.0, 0.24, 0.085, 0.075, 0.12, 8, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
+    mb.sphere(-0.058, -0.005, 0.21, 0.056, 0.056, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
+    mb.sphere(0.058, -0.005, 0.21, 0.056, 0.056, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
     // nose
-    mb.sphere(0, 0.028, 0.332, 0.052, 0.045, 0.04, 7, 5, TILE.FLINT, [0.09, 0.08, 0.08], { uvScale: 0.5 });
+    mb.sphere(0, 0.03, 0.345, 0.052, 0.045, 0.04, 7, 5, TILE.FLINT, [0.09, 0.08, 0.08], { uvScale: 0.5 });
     // eyes with tiny catchlights
     for (const sx of [-1, 1]) {
-      mb.sphere(sx * 0.076, 0.095, 0.185, 0.026, 0.03, 0.025, 6, 4, TILE.FLINT, [0.06, 0.045, 0.04], { uvScale: 0.4 });
-      mb.sphere(sx * 0.07, 0.106, 0.206, 0.009, 0.009, 0.008, 4, 3, TILE.FUR, [1.2, 1.2, 1.2], { uvScale: 0.3, emit: 0.15, flatCol: true });
-      // black mask patches around eyes
-      mb.sphere(sx * 0.09, 0.065, 0.15, 0.07, 0.07, 0.065, 6, 4, TILE.FUR, tint(C_BLACK, 0.95), { uvScale: 0.8 });
+      mb.sphere(sx * 0.076, 0.095, 0.192, 0.026, 0.03, 0.025, 6, 4, TILE.FLINT, [0.06, 0.045, 0.04], { uvScale: 0.4 });
+      mb.sphere(sx * 0.07, 0.106, 0.213, 0.009, 0.009, 0.008, 4, 3, TILE.FUR, [1.2, 1.2, 1.2], { uvScale: 0.3, emit: 0.15, flatCol: true });
     }
     // tongue (small pink hint)
-    mb.box(0, -0.055, 0.27, 0.055, 0.035, 0.1, TILE.FUR, [1.05, 0.48, 0.5], { rx: 0.2, uvScale: 0.4, shade: false });
+    mb.box(0, -0.055, 0.27, 0.055, 0.035, 0.1, TILE.FUR, [1.05, 0.48, 0.5], { rotX: 0.2, uvScale: 0.4, shade: false });
   });
   const earBuild = (sx) => buildPart(mb => {
     // semi-erect ear: wide base tapering up, tipped forward
@@ -3436,10 +3473,13 @@ function buildDogRig() {
   });
   D.earL = earBuild(-1); D.earR = earBuild(1);
   D.tail = buildPart(mb => {
-    mb.sphere(0, -0.015, -0.07, 0.065, 0.07, 0.115, 7, 5, TILE.FUR, C_BLACK, { uvScale: 0.8 });
-    mb.sphere(0, -0.095, -0.2, 0.068, 0.072, 0.12, 7, 5, TILE.FUR, C_BLACK, { uvScale: 0.8 });
-    mb.sphere(0, -0.19, -0.31, 0.062, 0.066, 0.1, 7, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
-    mb.sphere(0, -0.255, -0.37, 0.048, 0.05, 0.06, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
+    // one tapered brush (black, white tip) rooted deep in the rump: smooth surface, no visible segments
+    mb.push(m4mul(m4translate(0, 0, 0.04), m4rotX(-PI / 2)));
+    mb.lathe(0, 0, 0, [[0.05, 0], [0.068, 0.05], [0.073, 0.12], [0.068, 0.19], [0.056, 0.26], [0.04, 0.33], [0.024, 0.38], [0.008, 0.41]], 8, TILE.FUR, C_BLACK, {
+      caps: true, capCol: C_BLACK, uvScale: 0.8,
+      colFn: (i) => i >= 4 ? C_WHITE : C_BLACK
+    });
+    mb.pop();
   });
   const buildDogLeg = () => buildPart(mb => {
     // one continuous leg: black upper, white sock continuing from its end, paw attached at the bottom
@@ -3457,14 +3497,13 @@ function buildBearRig() {
   const B = Rigs.bear;
   B.body = buildPart(mb => {
     mb.sphere(0, 0.02, 0, 0.52, 0.55, 0.82, 11, 8, TILE.FUR, C_BEAR, { uvScale: 1.5 });
-    // shoulder hump
-    mb.sphere(0, 0.3, 0.32, 0.44, 0.42, 0.42, 10, 7, TILE.FUR, tint(C_BEAR, 0.94), { uvScale: 1.4 });
-    // shaggy neck ruff
-    mb.sphere(0, 0.16, 0.62, 0.4, 0.4, 0.36, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
-    mb.sphere(0, -0.22, 0.1, 0.42, 0.28, 0.58, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
-    // rump / tail
-    mb.sphere(0, 0.12, -0.68, 0.36, 0.38, 0.32, 9, 6, TILE.FUR, C_BEAR, { uvScale: 1.3 });
-    mb.sphere(0, 0.1, -0.98, 0.1, 0.12, 0.12, 6, 4, TILE.FUR, C_BEAR_D, { uvScale: 0.8 });
+    // shoulder hump, neck ruff, belly and rump overlap the torso deeply so they read as one mass
+    mb.sphere(0, 0.2, 0.3, 0.46, 0.46, 0.52, 10, 7, TILE.FUR, tint(C_BEAR, 0.95), { uvScale: 1.4 });
+    mb.sphere(0, 0.1, 0.56, 0.43, 0.42, 0.42, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
+    mb.sphere(0, -0.14, 0.12, 0.46, 0.36, 0.62, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
+    mb.sphere(0, 0.06, -0.56, 0.43, 0.45, 0.44, 10, 7, TILE.FUR, C_BEAR, { uvScale: 1.3 });
+    // tail nub tucked on the rump
+    mb.sphere(0, 0.08, -0.97, 0.1, 0.115, 0.11, 6, 4, TILE.FUR, C_BEAR_D, { uvScale: 0.8 });
   });
   B.head = buildPart(mb => {
     // pivot at neck/back of head, forward +Z
@@ -3482,11 +3521,16 @@ function buildBearRig() {
     mb.box(0, -0.155, 0.42, 0.16, 0.035, 0.1, TILE.FUR, C_BEAR_D, { uvScale: 0.5, shade: false });
   });
   B.leg = buildPart(mb => {
-    _limb(mb, 0.62, 0.2, 0.26, TILE.FUR, C_BEAR);
-    _limb(mb, 0.34, 0.19, 0.2, TILE.FUR, C_BEAR_D, false);
-    mb.sphere(0, -0.77, 0.08, 0.24, 0.13, 0.33, 9, 5, TILE.FUR, C_BEAR_D, { uvScale: 1.1 });
+    // one continuous leg (hip -> ankle) with a shaggy cuff and a paw that pushes up into it:
+    // no seam or hole between limb and paw from any angle
+    mb.lathe(0, -0.74, 0, [[0.18, 0], [0.195, 0.06], [0.185, 0.14], [0.2, 0.24], [0.235, 0.36], [0.265, 0.5], [0.27, 0.6], [0.25, 0.68], [0.22, 0.74]], 9, TILE.FUR, C_BEAR, { caps: true, capCol: C_BEAR_D, uvScale: 1.1 });
+    mb.lathe(0, -0.76, 0, [[0.2, 0], [0.228, 0.045], [0.212, 0.1], [0.19, 0.155]], 9, TILE.FUR, C_BEAR_D, { caps: false, uvScale: 0.9 });
+    mb.sphere(0, -0.79, 0.075, 0.235, 0.13, 0.31, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.1 });
+    // claws: short ivory cones angled down-forward out of the paw front
     for (let i = -1; i <= 1; i++) {
-      mb.cone(i * 0.11, -0.84, 0.35, 0.038, 0.15, 5, TILE.FUR, [0.92, 0.86, 0.72], { uvScale: 0.5 });
+      mb.push(m4mul(m4translate(i * 0.11, -0.775, 0.29), m4rotX(2.45)));
+      mb.cone(0, 0, 0, 0.04, 0.15, 5, TILE.FUR, [0.92, 0.86, 0.72], { uvScale: 0.5 });
+      mb.pop();
     }
   });
 }
@@ -3535,10 +3579,13 @@ function buildRigs() {
 function getPlayerCalls(time) {
   const P = Rigs.player, pl = Player, pos = pl.pos, out = [];
   if (!P.torso) return out;
-  // when the orbit camera is squeezed right up against the hero, hide the model instead of filling the screen
+  // when the orbit camera is squeezed right up against the hero, dissolve the model with a dithered fade
+  // instead of snapping it out of view
+  let modelFade = 1;
   if (G.state !== 'intro' && !G.modal) {
     const cd = Math.hypot(pl.camPos.x - pos.x, pl.camPos.y - (pos.y + 1.35), pl.camPos.z - pos.z);
-    if (cd < 1.45) return out;
+    modelFade = smoothstep(0.95, 2.05, cd);
+    if (modelFade <= 0.02) return out;
   }
   const amp = pl.grounded ? clamp(pl.speed / 4.6, 0, 1.3) : 0;
   const ph = pl.walkPhase;
@@ -3575,6 +3622,7 @@ function getPlayerCalls(time) {
   out.push({ mesh: armRMesh, matrix: m4mul(torsoM, m4mul(m4translate(0.31, 0.5, 0), m4mul(m4rotZ(armRz), m4rotX(armRx)))), cast: true });
   if (G.carry === 'log') out.push({ mesh: Rigs.carryLog, matrix: base, cast: true, dynamic: true });
   else if (G.carry === 'pole') out.push({ mesh: Rigs.carryPole, matrix: base, cast: true, dynamic: true });
+  if (modelFade < 1) for (const c of out) { c.fade = modelFade; c.cast = false; }
   return out;
 }
 
@@ -3612,7 +3660,7 @@ function getDogCalls(time, snap) {
   // tail
   const wagSpd = d.alertT > 0 ? 14 : (sit > 0.5 ? 9 : 7);
   const wagAmp = d.alertT > 0 ? 0.15 : (sit > 0.5 ? 0.65 : 0.4) * (0.6 + 0.4 * (d.happy || 0));
-  const tailM = m4mul(bodyM, m4mul(m4translate(0, 0.07, -0.35), m4mul(m4rotX(sit > 0.5 ? 0.35 : 0.12 + amp * 0.38 + (d.alertT > 0 ? -0.35 : 0)), m4rotY(Math.sin(time * wagSpd) * wagAmp))));
+  const tailM = m4mul(bodyM, m4mul(m4translate(0, 0.06, -0.28), m4mul(m4rotX(sit > 0.5 ? 0.32 : 0.1 + amp * 0.34 + (d.alertT > 0 ? -0.35 : 0)), m4rotY(Math.sin(time * wagSpd) * wagAmp))));
   out.push({ mesh: D.tail, matrix: tailM, cast: true });
   // legs
   const sw = Math.sin(ph) * 0.72 * amp;
@@ -4588,12 +4636,10 @@ function collidePlayerWorld(x, z, r) {
   return [x, z];
 }
 function pointBlockedForCamera(x, y, z) {
+  // Trees, rocks and camp props no longer yank the camera in: anything between the camera and the hero
+  // is dissolved by the round cutout window in the main shader instead (see renderFrame). Only terrain,
+  // the cabin walls and the finished roof still act as hard camera blockers.
   if (y < terrainH(x, z) + 0.32) return true;
-  for (const c of World.colliders) {
-    if (c.r < 0.18) continue;
-    const dx = x - c.x, dz = z - c.z;
-    if (dx * dx + dz * dz < (c.r + 0.24) * (c.r + 0.24)) return true;
-  }
   const boxes = getCabinBoxes();
   for (const b of boxes) {
     if (x > b.x0 - 0.18 && x < b.x1 + 0.18 && z > b.z0 - 0.18 && z < b.z1 + 0.18 && y > b.y0 - 0.2 && y < b.y1 + 0.15) return true;
@@ -5040,7 +5086,7 @@ function iconHTML(name, extraClass) {
 
 const TouchUI = {
   mode: 'desktop', joyId: null, lookId: null, lookLastX: 0, lookLastY: 0,
-  joyX: 0, joyY: 0, joyLen: 0, keys: {}, debug: false, debugTimer: 0, started: false, forced: false,
+  joyX: 0, joyY: 0, joyLen: 0, keys: {}, runLatch: false, fwdTapAt: 0, debug: false, debugTimer: 0, started: false, forced: false,
   promptSig: '', lastChipSig: ''
 };
 
@@ -5063,7 +5109,7 @@ function renderIntroControls() {
     const sub = document.getElementById('introSub');
     if (sub) sub.textContent = 'You have nothing but your hands. The woods have everything else.';
   } else {
-    el.innerHTML = '<span><b>W A S D</b>move</span><span><b>Shift</b>run</span><span><b>Space</b>jump</span><span><b>drag</b>look</span><span><b>E</b>use</span><span><b>C</b>craft</span><span><b>F</b>eat</span><span><b>M</b>sound</span>';
+    el.innerHTML = '<span><b>W A S D</b>move</span><span><b>double-tap W</b>run</span><span><b>Space</b>jump</span><span><b>drag</b>look</span><span><b>E</b>use</span><span><b>C</b>craft</span><span><b>F</b>eat</span><span><b>M</b>sound</span>';
   }
 }
 
@@ -5076,6 +5122,7 @@ function setInputMode(mode) {
     const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = '';
   }
   TouchUI.lookId = null; Input.dragging = false;
+  TouchUI.runLatch = false; TouchUI.fwdTapAt = 0;
   TouchUI.lastChipSig = null; TouchUI.promptSig = '';
   renderIntroControls();
   if (R.gl) resizeRenderer(mode === 'touch');
@@ -5181,6 +5228,12 @@ function setupUI() {
     if (e.repeat) { TouchUI.keys[e.code] = true; return; }
     TouchUI.keys[e.code] = true;
     if (e.code === 'Space') { Input.jumpPressed = true; AudioSys.resume(); }
+    else if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+      // double-tap forward to run: the second fresh press inside the window latches sprint while forward is held
+      const now = performance.now();
+      if (now - TouchUI.fwdTapAt <= 320) { TouchUI.runLatch = true; TouchUI.fwdTapAt = 0; }
+      else TouchUI.fwdTapAt = now;
+    }
     else if (e.code === 'KeyE') { doInteract(); }
     else if (e.code === 'KeyC' || e.code === 'Tab') { e.preventDefault(); openModal('craft'); }
     else if (e.code === 'KeyF') { if (G.state === 'playing') eatBestFood(); }
@@ -5188,7 +5241,7 @@ function setupUI() {
     if (TouchUI.debug) handleDebugKey(e);
   });
   window.addEventListener('keyup', (e) => { TouchUI.keys[e.code] = false; });
-  window.addEventListener('blur', () => { TouchUI.keys = {}; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; Input.dragging = false; Input.moveX = 0; Input.moveZ = 0; });
+  window.addEventListener('blur', () => { TouchUI.keys = {}; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.runLatch = false; TouchUI.fwdTapAt = 0; Input.dragging = false; Input.moveX = 0; Input.moveZ = 0; });
 
   // ------------------------------ mouse look / wheel ------------------------
   let lastMouse = { x: 0, y: 0 };
@@ -5286,10 +5339,15 @@ function updateInput() {
   let mx = kx + (TouchUI.mode === 'touch' ? TouchUI.joyX : 0);
   let mz = kz + (TouchUI.mode === 'touch' ? TouchUI.joyZ : 0);
   Input.moveX = clamp(mx, -1, 1); Input.moveZ = clamp(mz, -1, 1);
-  Input.sprint = !!(K.ShiftLeft || K.ShiftRight || (TouchUI.mode === 'touch' && TouchUI.joyLen > 0.86));
+  // run: double-tapped forward key latches while forward is still held (Shift kept as a silent fallback);
+  // touch keeps its analog rim-push sprint
+  const fwdHeld = !!(K.KeyW || K.ArrowUp) && !(K.KeyS || K.ArrowDown);
+  if (!fwdHeld) TouchUI.runLatch = false;
+  Input.sprint = !!(K.ShiftLeft || K.ShiftRight || (fwdHeld && TouchUI.runLatch) || (TouchUI.mode === 'touch' && TouchUI.joyLen > 0.86));
 }
 function clearInputs() {
   TouchUI.keys = {};
+  TouchUI.runLatch = false; TouchUI.fwdTapAt = 0;
   Input.moveX = 0; Input.moveZ = 0; Input.sprint = false; Input.lookDX = 0; Input.lookDY = 0; Input.jumpPressed = false; Input.dragging = false;
   TouchUI.joyId = null; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.lookId = null;
   const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = 'translate(0px, 0px)';
@@ -5789,8 +5847,8 @@ function renderFrame() {
   const doorM = getDoorMatrix();
   const statics = [
     { mesh: World.meshes.terrain, matrix: IDENT },
-    { mesh: World.meshes.staticMesh, matrix: IDENT },
-    { mesh: World.chopMesh, matrix: IDENT },
+    { mesh: World.meshes.staticMesh, matrix: IDENT, cut: true },
+    { mesh: World.chopMesh, matrix: IDENT, cut: true },
     { mesh: World.cabinMesh, matrix: IDENT }
   ];
   // ---- static shadow map (cached until the world changes) ----
@@ -5844,6 +5902,29 @@ function renderFrame() {
   gl.uniform1f(mp.u.uShadowSize, R.shadowSize);
   gl.uniformMatrix4fv(mp.u.uShadowMat, false, Game.staticVP);
   gl.uniformMatrix4fv(mp.u.uShadowDynMat, false, Game.dynVP);
+  // see-through window: world geometry between the orbit camera and the hero dissolves around the hero
+  let cutOn = 0, cutX = 0, cutY = 0, cutR = 1, cutPX = 0, cutPY = 0, cutPZ = 0;
+  if (G.state !== 'intro') {
+    cutPX = Player.pos.x; cutPY = Player.pos.y + 1.0; cutPZ = Player.pos.z;
+    const vp = cam.vp;
+    const cx = vp[0] * cutPX + vp[4] * cutPY + vp[8] * cutPZ + vp[12];
+    const cy = vp[1] * cutPX + vp[5] * cutPY + vp[9] * cutPZ + vp[13];
+    const cw = vp[3] * cutPX + vp[7] * cutPY + vp[11] * cutPZ + vp[15];
+    if (cw > 0.2) {
+      const nx = cx / cw, ny = cy / cw;
+      if (nx > -1.25 && nx < 1.25 && ny > -1.25 && ny < 1.25) {
+        const ed = Math.hypot(cutPX - cam.pos[0], cutPY - cam.pos[1], cutPZ - cam.pos[2]);
+        const hPx = (1.9 * R.H) / (2 * Math.max(0.2, ed) * Math.tan(cam.fov * PI / 360));
+        cutX = (nx * 0.5 + 0.5) * R.W; cutY = (ny * 0.5 + 0.5) * R.H;
+        cutR = clamp(hPx * 0.54, R.H * 0.065, R.H * 0.21);
+        cutOn = 1;
+      }
+    }
+  }
+  gl.uniform3f(mp.u.uCutPos, cutPX, cutPY, cutPZ);
+  gl.uniform3f(mp.u.uCutInfo, cutX, cutY, cutR);
+  gl.uniform1f(mp.u.uCutOn, cutOn);
+  gl.uniform1f(mp.u.uStipple, 1.0);
   // point lights (hearth flicker + lantern)
   const lp = new Float32Array(16), lc = new Float32Array(12);
   let li = 0;

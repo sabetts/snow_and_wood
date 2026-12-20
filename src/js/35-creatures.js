@@ -148,13 +148,19 @@ function buildCarryMeshes() {
 function buildDogRig() {
   const D = Rigs.dog;
   D.body = buildPart(mb => {
-    // torso (origin = chest-height body centre), forward +Z
-    mb.sphere(0, 0, -0.02, 0.185, 0.19, 0.37, 10, 7, TILE.FUR, C_BLACK, { uvScale: 1.1 });
-    // white chest and collar ruff
-    mb.sphere(0, -0.045, 0.25, 0.155, 0.165, 0.16, 8, 6, TILE.FUR, C_WHITE, { uvScale: 1.0 });
-    mb.sphere(0, 0.08, 0.28, 0.14, 0.135, 0.125, 8, 6, TILE.FUR, C_WHITE, { uvScale: 1.0 });
-    // back saddle sheen
-    mb.sphere(0, 0.06, -0.12, 0.175, 0.15, 0.28, 8, 5, TILE.FUR, tint(C_BLACK, 1.15), { uvScale: 1.1 });
+    // torso (origin = chest-height body centre), forward +Z. White bib and back sheen are painted on the
+    // sphere grid instead of stacking near-tangent spheres, so no jagged see-through patches appear.
+    mb.sphere(0, 0, -0.02, 0.185, 0.19, 0.37, 10, 7, TILE.FUR, C_BLACK, {
+      uvScale: 1.1,
+      colFn: (i, j) => {
+        const phi = -PI / 2 + PI * (i + 0.5) / 7;
+        // only the front column of faces goes white (a clean bib down the chest, no flank panel)
+        if (j === 2 && Math.sin(phi) < 0.42) return C_WHITE;
+        return C_BLACK;
+      }
+    });
+    // white chest ruff: sits clearly in front of the black torso so its outline is clean
+    mb.sphere(0, -0.06, 0.29, 0.148, 0.155, 0.12, 8, 6, TILE.FUR, C_WHITE, { uvScale: 1.0 });
     // red collar + brass tag
     mb.push(m4mul(m4translate(0, 0.055, 0.31), m4rotX(1.02)));
     mb.lathe(0, -0.035, 0, [[0.132, 0], [0.15, 0.022], [0.15, 0.055], [0.132, 0.078]], 10, TILE.FUR, C_COLLAR, { caps: false, uvScale: 0.7 });
@@ -162,25 +168,30 @@ function buildDogRig() {
     mb.sphere(0, -0.075, 0.375, 0.03, 0.035, 0.022, 6, 4, TILE.ORE, [1.1, 0.86, 0.38], { emit: 0.12, uvScale: 0.4 });
   });
   D.head = buildPart(mb => {
-    // pivot at back of skull, mesh extends forward +Z
-    mb.sphere(0, 0.045, 0.065, 0.16, 0.155, 0.165, 9, 7, TILE.FUR, C_BLACK, { uvScale: 1.0 });
-    // white blaze up the forehead
-    mb.sphere(0, 0.105, 0.155, 0.065, 0.1, 0.11, 7, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
-    // muzzle + cheeks
-    mb.sphere(0, 0.0, 0.215, 0.085, 0.075, 0.125, 8, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
-    mb.sphere(-0.055, -0.01, 0.19, 0.055, 0.055, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
-    mb.sphere(0.055, -0.01, 0.19, 0.055, 0.055, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
+    // pivot at back of skull, mesh extends forward +Z. The white blaze is painted up the front of the
+    // skull grid (no overlapping white sphere to z-fight/jag against the black head).
+    mb.sphere(0, 0.045, 0.065, 0.16, 0.155, 0.165, 9, 7, TILE.FUR, C_BLACK, {
+      uvScale: 1.0,
+      colFn: (i, j) => {
+        const phi = -PI / 2 + PI * (i + 0.5) / 7, th = TAU * (j + 0.5) / 9;
+        const dy = Math.sin(phi), dz = Math.cos(phi) * Math.sin(th), dx = Math.cos(phi) * Math.cos(th);
+        if (dz > 0.3 && Math.abs(dx) < 0.45 && dy > -0.5) return C_WHITE; // forehead blaze
+        return C_BLACK;
+      }
+    });
+    // muzzle + cheeks (sit clearly proud of the skull)
+    mb.sphere(0, 0.0, 0.24, 0.085, 0.075, 0.12, 8, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
+    mb.sphere(-0.058, -0.005, 0.21, 0.056, 0.056, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
+    mb.sphere(0.058, -0.005, 0.21, 0.056, 0.056, 0.075, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
     // nose
-    mb.sphere(0, 0.028, 0.332, 0.052, 0.045, 0.04, 7, 5, TILE.FLINT, [0.09, 0.08, 0.08], { uvScale: 0.5 });
+    mb.sphere(0, 0.03, 0.345, 0.052, 0.045, 0.04, 7, 5, TILE.FLINT, [0.09, 0.08, 0.08], { uvScale: 0.5 });
     // eyes with tiny catchlights
     for (const sx of [-1, 1]) {
-      mb.sphere(sx * 0.076, 0.095, 0.185, 0.026, 0.03, 0.025, 6, 4, TILE.FLINT, [0.06, 0.045, 0.04], { uvScale: 0.4 });
-      mb.sphere(sx * 0.07, 0.106, 0.206, 0.009, 0.009, 0.008, 4, 3, TILE.FUR, [1.2, 1.2, 1.2], { uvScale: 0.3, emit: 0.15, flatCol: true });
-      // black mask patches around eyes
-      mb.sphere(sx * 0.09, 0.065, 0.15, 0.07, 0.07, 0.065, 6, 4, TILE.FUR, tint(C_BLACK, 0.95), { uvScale: 0.8 });
+      mb.sphere(sx * 0.076, 0.095, 0.192, 0.026, 0.03, 0.025, 6, 4, TILE.FLINT, [0.06, 0.045, 0.04], { uvScale: 0.4 });
+      mb.sphere(sx * 0.07, 0.106, 0.213, 0.009, 0.009, 0.008, 4, 3, TILE.FUR, [1.2, 1.2, 1.2], { uvScale: 0.3, emit: 0.15, flatCol: true });
     }
     // tongue (small pink hint)
-    mb.box(0, -0.055, 0.27, 0.055, 0.035, 0.1, TILE.FUR, [1.05, 0.48, 0.5], { rx: 0.2, uvScale: 0.4, shade: false });
+    mb.box(0, -0.055, 0.27, 0.055, 0.035, 0.1, TILE.FUR, [1.05, 0.48, 0.5], { rotX: 0.2, uvScale: 0.4, shade: false });
   });
   const earBuild = (sx) => buildPart(mb => {
     // semi-erect ear: wide base tapering up, tipped forward
@@ -189,10 +200,13 @@ function buildDogRig() {
   });
   D.earL = earBuild(-1); D.earR = earBuild(1);
   D.tail = buildPart(mb => {
-    mb.sphere(0, -0.015, -0.07, 0.065, 0.07, 0.115, 7, 5, TILE.FUR, C_BLACK, { uvScale: 0.8 });
-    mb.sphere(0, -0.095, -0.2, 0.068, 0.072, 0.12, 7, 5, TILE.FUR, C_BLACK, { uvScale: 0.8 });
-    mb.sphere(0, -0.19, -0.31, 0.062, 0.066, 0.1, 7, 5, TILE.FUR, C_WHITE, { uvScale: 0.8 });
-    mb.sphere(0, -0.255, -0.37, 0.048, 0.05, 0.06, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
+    // one tapered brush (black, white tip) rooted deep in the rump: smooth surface, no visible segments
+    mb.push(m4mul(m4translate(0, 0, 0.04), m4rotX(-PI / 2)));
+    mb.lathe(0, 0, 0, [[0.05, 0], [0.068, 0.05], [0.073, 0.12], [0.068, 0.19], [0.056, 0.26], [0.04, 0.33], [0.024, 0.38], [0.008, 0.41]], 8, TILE.FUR, C_BLACK, {
+      caps: true, capCol: C_BLACK, uvScale: 0.8,
+      colFn: (i) => i >= 4 ? C_WHITE : C_BLACK
+    });
+    mb.pop();
   });
   const buildDogLeg = () => buildPart(mb => {
     // one continuous leg: black upper, white sock continuing from its end, paw attached at the bottom
@@ -210,14 +224,13 @@ function buildBearRig() {
   const B = Rigs.bear;
   B.body = buildPart(mb => {
     mb.sphere(0, 0.02, 0, 0.52, 0.55, 0.82, 11, 8, TILE.FUR, C_BEAR, { uvScale: 1.5 });
-    // shoulder hump
-    mb.sphere(0, 0.3, 0.32, 0.44, 0.42, 0.42, 10, 7, TILE.FUR, tint(C_BEAR, 0.94), { uvScale: 1.4 });
-    // shaggy neck ruff
-    mb.sphere(0, 0.16, 0.62, 0.4, 0.4, 0.36, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
-    mb.sphere(0, -0.22, 0.1, 0.42, 0.28, 0.58, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
-    // rump / tail
-    mb.sphere(0, 0.12, -0.68, 0.36, 0.38, 0.32, 9, 6, TILE.FUR, C_BEAR, { uvScale: 1.3 });
-    mb.sphere(0, 0.1, -0.98, 0.1, 0.12, 0.12, 6, 4, TILE.FUR, C_BEAR_D, { uvScale: 0.8 });
+    // shoulder hump, neck ruff, belly and rump overlap the torso deeply so they read as one mass
+    mb.sphere(0, 0.2, 0.3, 0.46, 0.46, 0.52, 10, 7, TILE.FUR, tint(C_BEAR, 0.95), { uvScale: 1.4 });
+    mb.sphere(0, 0.1, 0.56, 0.43, 0.42, 0.42, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
+    mb.sphere(0, -0.14, 0.12, 0.46, 0.36, 0.62, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.4 });
+    mb.sphere(0, 0.06, -0.56, 0.43, 0.45, 0.44, 10, 7, TILE.FUR, C_BEAR, { uvScale: 1.3 });
+    // tail nub tucked on the rump
+    mb.sphere(0, 0.08, -0.97, 0.1, 0.115, 0.11, 6, 4, TILE.FUR, C_BEAR_D, { uvScale: 0.8 });
   });
   B.head = buildPart(mb => {
     // pivot at neck/back of head, forward +Z
@@ -235,11 +248,16 @@ function buildBearRig() {
     mb.box(0, -0.155, 0.42, 0.16, 0.035, 0.1, TILE.FUR, C_BEAR_D, { uvScale: 0.5, shade: false });
   });
   B.leg = buildPart(mb => {
-    _limb(mb, 0.62, 0.2, 0.26, TILE.FUR, C_BEAR);
-    _limb(mb, 0.34, 0.19, 0.2, TILE.FUR, C_BEAR_D, false);
-    mb.sphere(0, -0.77, 0.08, 0.24, 0.13, 0.33, 9, 5, TILE.FUR, C_BEAR_D, { uvScale: 1.1 });
+    // one continuous leg (hip -> ankle) with a shaggy cuff and a paw that pushes up into it:
+    // no seam or hole between limb and paw from any angle
+    mb.lathe(0, -0.74, 0, [[0.18, 0], [0.195, 0.06], [0.185, 0.14], [0.2, 0.24], [0.235, 0.36], [0.265, 0.5], [0.27, 0.6], [0.25, 0.68], [0.22, 0.74]], 9, TILE.FUR, C_BEAR, { caps: true, capCol: C_BEAR_D, uvScale: 1.1 });
+    mb.lathe(0, -0.76, 0, [[0.2, 0], [0.228, 0.045], [0.212, 0.1], [0.19, 0.155]], 9, TILE.FUR, C_BEAR_D, { caps: false, uvScale: 0.9 });
+    mb.sphere(0, -0.79, 0.075, 0.235, 0.13, 0.31, 9, 6, TILE.FUR, C_BEAR_D, { uvScale: 1.1 });
+    // claws: short ivory cones angled down-forward out of the paw front
     for (let i = -1; i <= 1; i++) {
-      mb.cone(i * 0.11, -0.84, 0.35, 0.038, 0.15, 5, TILE.FUR, [0.92, 0.86, 0.72], { uvScale: 0.5 });
+      mb.push(m4mul(m4translate(i * 0.11, -0.775, 0.29), m4rotX(2.45)));
+      mb.cone(0, 0, 0, 0.04, 0.15, 5, TILE.FUR, [0.92, 0.86, 0.72], { uvScale: 0.5 });
+      mb.pop();
     }
   });
 }
@@ -288,10 +306,13 @@ function buildRigs() {
 function getPlayerCalls(time) {
   const P = Rigs.player, pl = Player, pos = pl.pos, out = [];
   if (!P.torso) return out;
-  // when the orbit camera is squeezed right up against the hero, hide the model instead of filling the screen
+  // when the orbit camera is squeezed right up against the hero, dissolve the model with a dithered fade
+  // instead of snapping it out of view
+  let modelFade = 1;
   if (G.state !== 'intro' && !G.modal) {
     const cd = Math.hypot(pl.camPos.x - pos.x, pl.camPos.y - (pos.y + 1.35), pl.camPos.z - pos.z);
-    if (cd < 1.45) return out;
+    modelFade = smoothstep(0.95, 2.05, cd);
+    if (modelFade <= 0.02) return out;
   }
   const amp = pl.grounded ? clamp(pl.speed / 4.6, 0, 1.3) : 0;
   const ph = pl.walkPhase;
@@ -328,6 +349,7 @@ function getPlayerCalls(time) {
   out.push({ mesh: armRMesh, matrix: m4mul(torsoM, m4mul(m4translate(0.31, 0.5, 0), m4mul(m4rotZ(armRz), m4rotX(armRx)))), cast: true });
   if (G.carry === 'log') out.push({ mesh: Rigs.carryLog, matrix: base, cast: true, dynamic: true });
   else if (G.carry === 'pole') out.push({ mesh: Rigs.carryPole, matrix: base, cast: true, dynamic: true });
+  if (modelFade < 1) for (const c of out) { c.fade = modelFade; c.cast = false; }
   return out;
 }
 
@@ -365,7 +387,7 @@ function getDogCalls(time, snap) {
   // tail
   const wagSpd = d.alertT > 0 ? 14 : (sit > 0.5 ? 9 : 7);
   const wagAmp = d.alertT > 0 ? 0.15 : (sit > 0.5 ? 0.65 : 0.4) * (0.6 + 0.4 * (d.happy || 0));
-  const tailM = m4mul(bodyM, m4mul(m4translate(0, 0.07, -0.35), m4mul(m4rotX(sit > 0.5 ? 0.35 : 0.12 + amp * 0.38 + (d.alertT > 0 ? -0.35 : 0)), m4rotY(Math.sin(time * wagSpd) * wagAmp))));
+  const tailM = m4mul(bodyM, m4mul(m4translate(0, 0.06, -0.28), m4mul(m4rotX(sit > 0.5 ? 0.32 : 0.1 + amp * 0.34 + (d.alertT > 0 ? -0.35 : 0)), m4rotY(Math.sin(time * wagSpd) * wagAmp))));
   out.push({ mesh: D.tail, matrix: tailM, cast: true });
   // legs
   const sw = Math.sin(ph) * 0.72 * amp;

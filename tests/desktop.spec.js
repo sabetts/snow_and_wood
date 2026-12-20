@@ -288,6 +288,88 @@ test.describe('Snow & Wood — desktop', () => {
     await expectClean(page);
   });
 
+  test('mesh normals stay outward under rotation and non-uniform scale (boxes, roof, squashed ellipsoid)', async ({ page }) => {
+    await loadGame(page);
+    const res = await page.evaluate(() => {
+      const chkFlat = (build) => {
+        const mb = new MeshBuilder(); build(mb);
+        let bad = 0, total = 0;
+        for (let t = 0; t < mb.I.length; t += 3) {
+          const ids = [mb.I[t], mb.I[t + 1], mb.I[t + 2]];
+          const P = ids.map(i => [mb.P[i * 3], mb.P[i * 3 + 1], mb.P[i * 3 + 2]]);
+          const N = ids.map(i => [mb.N[i * 3], mb.N[i * 3 + 1], mb.N[i * 3 + 2]]);
+          const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]];
+          const e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
+          const g = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+          const gl = Math.hypot(g[0], g[1], g[2]); if (gl < 1e-9) continue;
+          for (let k = 0; k < 3; k++) {
+            const nl = Math.hypot(N[k][0], N[k][1], N[k][2]);
+            const d = (g[0] * N[k][0] + g[1] * N[k][1] + g[2] * N[k][2]) / (gl * nl);
+            if (d < 0.999) bad++;
+            total++;
+          }
+        }
+        return { bad, total };
+      };
+      // analytic check: normals on a rotated, non-uniformly scaled sphere must be R * S^-1 * u
+      const cy = Math.cos(0.7), sy = Math.sin(0.7), cx = Math.cos(0.35), sx = Math.sin(0.35), S = [0.5, 0.8, 0.2];
+      const rot = (v) => { const y1 = v[1] * cx - v[2] * sx, z1 = v[1] * sx + v[2] * cx; return [v[0] * cy + z1 * sy, y1, -v[0] * sy + z1 * cy]; };
+      const invR = (v) => { const x1 = v[0] * cy - v[2] * sy, z1 = v[0] * sy + v[2] * cy; return [x1, v[1] * cx + z1 * sx, -v[1] * sx + z1 * cx]; };
+      const ell = (() => {
+        const mb = new MeshBuilder(); mb.push(m4mul(m4rotY(0.7), m4rotX(0.35))); mb.sphere(0, 0, 0, S[0], S[1], S[2], 9, 6, TILE.FUR, [1, 1, 1]); mb.pop();
+        let bad = 0, total = 0;
+        for (let i = 0; i < mb.n; i++) {
+          const q = invR([mb.P[i * 3], mb.P[i * 3 + 1], mb.P[i * 3 + 2]]);
+          const e = rot([q[0] / (S[0] * S[0]), q[1] / (S[1] * S[1]), q[2] / (S[2] * S[2])]);
+          const l = Math.hypot(e[0], e[1], e[2]) || 1;
+          const d = (e[0] * mb.N[i * 3] + e[1] * mb.N[i * 3 + 1] + e[2] * mb.N[i * 3 + 2]) / l;
+          if (d < 0.999) bad++;
+          total++;
+        }
+        return { bad, total };
+      })();
+      return {
+        boxRotY: chkFlat(mb => { mb.push(m4rotY(0.7)); mb.box(0, 0, 0, 0.4, 0.6, 0.2, TILE.WOOD, [1, 1, 1]); mb.pop(); }),
+        boxRotXZ: chkFlat(mb => mb.box(0, 0, 0, 0.4, 0.6, 0.2, TILE.WOOD, [1, 1, 1], { rotX: 0.5, rotZ: 0.3 })),
+        gable: chkFlat(mb => mb.gable(0, 0, 0, 4, 5, 1.5, 0.4, TILE.WOOD, [1, 1, 1])),
+        ellipsoid: ell
+      };
+    });
+    for (const k of Object.keys(res)) { expect(res[k].total, k).toBeGreaterThan(20); expect(res[k].bad, k).toBe(0); }
+    await expectClean(page);
+  });
+
+  test('trees never yank the camera in, and the hero fades smoothly instead of popping when the camera is squeezed', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    await page.evaluate(() => { const s = window.__sw; s.freezeBear(true); s.teleport(-9, 37.4, 0); s.Player.camYaw = 0; s.Player.camPitch = -0.14; s.Player.camDist = 5.6; });
+    const camDist = () => page.evaluate(() => { const P = window.__sw.Player; return Math.hypot(P.camPos.x - P.pos.x, P.camPos.y - (P.pos.y + 1.35), P.camPos.z - P.pos.z); });
+    await page.waitForFunction(() => { const s = window.__sw, P = s.Player; return Math.hypot(P.camPos.x - P.pos.x, P.camPos.y - (P.pos.y + 1.35), P.camPos.z - P.pos.z) > 5.3; }, null, { timeout: 8000 });
+    // the oak at (-9, 39) sits directly between camera and hero; walking across it must not collapse the orbit distance
+    await page.keyboard.down('KeyD');
+    let minD = 99;
+    for (let i = 0; i < 8; i++) { await page.waitForTimeout(250); minD = Math.min(minD, await camDist()); }
+    await page.keyboard.up('KeyD');
+    expect(minD).toBeGreaterThan(4.6);
+    // rig fade: full at distance, partial when squeezed, gone when the camera is inside the body
+    const fades = await page.evaluate(() => {
+      const s = window.__sw, P = s.Player;
+      const at = (d) => {
+        P.camPos.x = P.pos.x; P.camPos.y = P.pos.y + 1.35 + d; P.camPos.z = P.pos.z;
+        const calls = s.getPlayerCalls(s.G.time);
+        return { n: calls.length, fade: calls.length ? (calls[0].fade === undefined ? 1 : calls[0].fade) : 0, cast: calls.some(c => c.cast) };
+      };
+      return { far: at(3), mid: at(1.5), near: at(0.7) };
+    });
+    expect(fades.far.fade).toBe(1);
+    expect(fades.mid.n).toBeGreaterThan(0);
+    expect(fades.mid.fade).toBeGreaterThan(0.15);
+    expect(fades.mid.fade).toBeLessThan(0.85);
+    expect(fades.mid.cast).toBe(false);
+    expect(fades.near.n).toBe(0);
+    await expectClean(page);
+  });
+
   test('builds all five cabin fittings and reaches the ending, then keeps wandering', async ({ page }) => {
     await loadGame(page);
     await start(page);

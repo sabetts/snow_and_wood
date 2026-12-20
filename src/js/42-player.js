@@ -71,12 +71,10 @@ function collidePlayerWorld(x, z, r) {
   return [x, z];
 }
 function pointBlockedForCamera(x, y, z) {
+  // Trees, rocks and camp props no longer yank the camera in: anything between the camera and the hero
+  // is dissolved by the round cutout window in the main shader instead (see renderFrame). Only terrain,
+  // the cabin walls and the finished roof still act as hard camera blockers.
   if (y < terrainH(x, z) + 0.32) return true;
-  for (const c of World.colliders) {
-    if (c.r < 0.18) continue;
-    const dx = x - c.x, dz = z - c.z;
-    if (dx * dx + dz * dz < (c.r + 0.24) * (c.r + 0.24)) return true;
-  }
   const boxes = getCabinBoxes();
   for (const b of boxes) {
     if (x > b.x0 - 0.18 && x < b.x1 + 0.18 && z > b.z0 - 0.18 && z < b.z1 + 0.18 && y > b.y0 - 0.2 && y < b.y1 + 0.15) return true;
