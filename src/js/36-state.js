@@ -632,10 +632,6 @@ function updateBear(dt) {
   const insideFoot = Math.abs(P.pos.x - SITE.x) < SITE.hw - 0.2 && Math.abs(P.pos.z - SITE.z) < SITE.hd - 0.2;
   const playerInsideCabin = World.cabin.footing && World.cabin.walls >= 7 && insideFoot;
   b.coolT = Math.max(0, b.coolT - dt);
-  if (b.state === 'chase') {
-    if (distP < b.lastDistP - 0.05) { b.lastDistP = distP; b.stallT = 0; }
-    else { b.lastDistP = Math.min(b.lastDistP, distP); b.stallT += dt; }
-  } else { b.stallT = 0; b.lastDistP = distP; }
   const giveUp = (growl) => {
     b.state = 'return'; b.roarT = 0.4; b.coolT = 3.6 + Math.random() * 1.8;
     b.detourT = 0; b.detour = null; b.blockedT = 0; b.stallT = 0; b.lastDistP = distP;
@@ -660,11 +656,11 @@ function updateBear(dt) {
     speed = 5.15;
     if (G.dead || playerInsideCabin) { giveUp(false); }
     else if (distP < 2.9 && b.attackCD <= 0) {
-      b.attackCD = 1.75; b.lungeT = 0.5; b.roarT = 0.3;
+      b.attackCD = 1.75; b.lungeT = 0.5; b.roarT = 0.3; b.stallT = 0;
       AudioSys.bearHit();
       takeDamage(30, b.x, b.z, 'bear');
       if (G.dog.found) { G.dog.alertT = 2.6; G.dog.barkT = 0.36; }
-    } else if (distP > 26 || b.chaseT > 18 || b.stallT > 2.4) {
+    } else if (distP > 26 || b.chaseT > 18 || b.stallT > 1.6) {
       giveUp(true);
     }
   } else { // return to the patrol loop
@@ -682,7 +678,7 @@ function updateBear(dt) {
   // detour around the cabin when it sits between the bear and where it wants to go
   if (b.detourT > 0) {
     b.detourT -= dt;
-    if (!b.detour) b.detourT = 0;
+    if (!b.detour || b.detourT <= 0) { b.detourT = 0; b.detour = null; }
     else if (Math.hypot(b.detour[0] - b.x, b.detour[1] - b.z) < 1.25) { b.detourT = 0; b.detour = null; }
     else { tx = b.detour[0]; tz = b.detour[1]; speed = Math.max(speed, 2.6); }
   }
@@ -698,14 +694,23 @@ function updateBear(dt) {
       b.x = nudged[0]; b.z = nudged[1];
       moved = Math.hypot(b.x - ox, b.z - oz);
     }
-    // if the cabin footprint is blocking a straight line, path around its nearest-to-target corner
-    if (moved < stepLen * 0.3) b.blockedT += dt; else b.blockedT = Math.max(0, b.blockedT - dt * 2);
+    // blocked movement (not per-frame distance deltas) drives both cabin detours and the chase stall clock,
+    // so the behaviour is identical at 30, 60, 120 or 144 fps
+    const blocked = moved < stepLen * 0.3;
+    if (blocked) b.blockedT += dt; else b.blockedT = Math.max(0, b.blockedT - dt * 2);
+    if (b.state === 'chase') {
+      if (blocked && b.detourT <= 0) b.stallT += dt; else b.stallT = 0;
+    } else b.stallT = 0;
     if (b.blockedT > 0.28 && b.detourT <= 0 && World.cabin.walls >= 7 && Math.hypot(b.x - SITE.x, b.z - SITE.z) < 9.5) {
       const mx = SITE.hw + 1.75, mz = SITE.hd + 1.75;
       const corners = [[SITE.x - mx, SITE.z - mz], [SITE.x + mx, SITE.z - mz], [SITE.x - mx, SITE.z + mz], [SITE.x + mx, SITE.z + mz]];
-      let best = corners[0], bd = 1e9;
-      for (const c of corners) { const dd = Math.hypot(c[0] - tx, c[1] - tz); if (dd < bd) { bd = dd; best = c; } }
-      b.detour = best; b.detourT = 4.2; b.blockedT = 0;
+      let best = null, bd = 1e9;
+      for (const c of corners) {
+        if (Math.hypot(c[0] - b.x, c[1] - b.z) < 1.35) continue; // don't pick the corner we're already standing on
+        const dd = Math.hypot(c[0] - tx, c[1] - tz);
+        if (dd < bd) { bd = dd; best = c; }
+      }
+      if (best) { b.detour = best; b.detourT = 4.2; b.blockedT = 0; }
     } else if (b.blockedT > 0.28) {
       b.blockedT = 0;
     }

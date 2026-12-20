@@ -81,7 +81,10 @@ function setInputMode(mode) {
   TouchUI.lastChipSig = null; TouchUI.promptSig = '';
   renderIntroControls();
   if (R.gl) resizeRenderer(mode === 'touch');
-  if (G.started) refreshUI();
+  if (G.started) {
+    // never rebuild an open craft sheet mid-click/tap: only the HUD chips change now, the rest refreshes on close
+    if (G.modal === 'craft') renderChips(); else refreshUI();
+  }
 }
 
 function setupUI() {
@@ -319,6 +322,7 @@ function closeModal() {
   document.body.classList.remove('modal-open');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   AudioSys.click();
+  refreshUI(); // pick up any input-mode switch that happened while the sheet was open
 }
 
 function costChipsHTML(cost) {
@@ -412,10 +416,10 @@ function craftableCount() {
   return n;
 }
 
-function refreshUI() {
-  if (!G.started) return;
-  // inventory chips (+ carried item as the leading chip, so it can never collide with the row)
+// HUD inventory chips only (+ carried item as the leading chip, so it can never collide with the row)
+function renderChips() {
   const chipsEl = document.getElementById('chips');
+  if (!chipsEl) return;
   let ch = '';
   const owned = INV_ORDER.filter(k => (G.inv[k] || 0) > 0);
   if (G.carry) ch += `<span class="chip carry-chip" title="Both hands full">${iconHTML(G.carry)}${G.carry === 'log' ? 'Log' : 'Sapling'}</span>`;
@@ -430,6 +434,11 @@ function refreshUI() {
     for (const k of owned) ch += `<span class="chip">${iconHTML(k)}${G.inv[k]}</span>`;
   }
   if (ch !== TouchUI.lastChipSig) { chipsEl.innerHTML = ch; TouchUI.lastChipSig = ch; }
+}
+
+function refreshUI() {
+  if (!G.started) return;
+  renderChips();
   // badges
   const eatBadge = document.getElementById('eatBadge');
   // only count food that would actually do something right now (no badge when full and warm)

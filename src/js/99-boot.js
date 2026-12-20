@@ -11,7 +11,7 @@ function showFatal(err) {
 
 function exposeDebugApi() {
   window.__sw = {
-    G, World, Player, Game, R, FX, AudioSys, TouchUI, Input, SITE, SPAWN, POND, CAMP, SNOWLINE, Rigs, getPlayerCalls, getCabinBoxes, trapTrackHint,
+    G, World, Player, Game, R, FX, AudioSys, TouchUI, Input, SITE, SPAWN, POND, CAMP, SNOWLINE, Rigs, getPlayerCalls, getCabinBoxes, trapTrackHint, updateBear, resetBear,
     H: terrainH, snowAmountAt, terrainSlope, canSetTrapAt, pathDistance, groundY,
     start() { window.__startExperience(); },
     teleport(x, z, yaw) {

@@ -238,6 +238,56 @@ test.describe('Snow & Wood — desktop', () => {
     await expectClean(page);
   });
 
+  test('bear chase is frame-rate independent, catches a walker, and detours around the cabin', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    const res = await page.evaluate(() => {
+      const s = window.__sw, G = s.G, P = s.Player;
+      // freeze the normal simulation and step the bear deterministically
+      G.modal = 'test';
+      for (const c of s.World.colliders) c.r = 0; // open arena isolates bear chase kinematics
+      const resetChase = (px, pz, bx, bz) => {
+        G.health = 100000; G.dead = false; G.invuln = 0;
+        P.pos.x = px; P.pos.z = pz; P.vel.x = P.vel.y = P.vel.z = 0;
+        const b = G.bear; s.resetBear(false);
+        b.x = bx; b.z = bz; b.y = s.H(bx, bz); b.state = 'chase'; b.chaseT = 0; b.attackCD = 0; b.coolT = 0;
+        b.stallT = 0; b.blockedT = 0; b.detourT = 0; b.detour = null; b.speed = 0; b.lastDistP = 1e9;
+      };
+      const out = {};
+      // 1) 144 Hz display, stationary player in the open: must keep chasing and land at least two bites
+      resetChase(0, 40, -8, 40);
+      for (let i = 0; i < Math.round(4.2 * 144); i++) { G.invuln = 0; s.updateBear(1 / 144); }
+      out.hf = { hits: (100000 - G.health) / 30, state: G.bear.state };
+      // 2) 60 Hz, player walks straight away at 4.45 m/s: the 5.15 m/s bear must catch them instead of giving up
+      resetChase(0, 40, -8, 40);
+      let caughtAt = -1;
+      for (let i = 0; i < Math.round(16 * 60); i++) {
+        P.pos.x += 4.45 / 60; G.invuln = 0; s.updateBear(1 / 60);
+        if (caughtAt < 0 && G.health < 100000) caughtAt = i / 60;
+      }
+      out.walk = { caughtAt: +caughtAt.toFixed(2), hits: (100000 - G.health) / 30 };
+      // 3) finished shell, player pinned directly behind the cabin, bear at the front: detour around and land a bite
+      s.forceCabin({ footing: true, walls: 8, poles: 5, roof: true, door: true });
+      resetChase(0, -3.55, 0, 5.2);
+      let inside = false;
+      for (let i = 0; i < Math.round(9 * 60); i++) {
+        G.invuln = 0; s.updateBear(1 / 60);
+        const b = G.bear;
+        if (Math.abs(b.x) < s.SITE.hw + 0.5 && Math.abs(b.z) < s.SITE.hd + 0.5) inside = true;
+      }
+      out.detour = { hits: (100000 - G.health) / 30, inside };
+      G.health = 100; G.modal = null;
+      return out;
+    });
+    expect(res.hf.hits).toBeGreaterThanOrEqual(2);
+    expect(res.hf.state).toBe('chase');
+    expect(res.walk.caughtAt).toBeGreaterThan(0);
+    expect(res.walk.caughtAt).toBeLessThan(15.5);
+    expect(res.detour.hits).toBeGreaterThanOrEqual(1);
+    expect(res.detour.inside).toBe(false);
+    await expectClean(page);
+  });
+
   test('builds all five cabin fittings and reaches the ending, then keeps wandering', async ({ page }) => {
     await loadGame(page);
     await start(page);

@@ -44,6 +44,25 @@ test.describe('Snow & Wood — mobile touch', () => {
     await context.close();
   });
 
+  test('hybrid pointer: a mouse click on an open craft sheet switches to desktop mode without swallowing the click', async ({ browser }) => {
+    const { context, page } = await mobilePage(browser);
+    await tapStart(page);
+    await sw(page, () => { const s = window.__sw; s.give('pelts', 1); s.refresh(); });
+    await page.locator('#btnCraft').tap();
+    await expect(page.locator('#modal')).toBeVisible();
+    const boots = page.locator('[data-act="craft"][data-id="boots"]');
+    await expect(boots).toBeEnabled();
+    await boots.scrollIntoViewIfNeeded();
+    await boots.click(); // real mouse pointerdown switches touch -> desktop mid-click
+    await expect.poll(async () => (await snap(page)).wear.boots).toBe(true);
+    await expect.poll(async () => (await snap(page)).mode).toBe('desktop');
+    await expect(page.locator('#modal')).toBeVisible();
+    await page.locator('#modalClose').click();
+    await expect(page.locator('#modal')).toBeHidden();
+    await expectClean(page);
+    await context.close();
+  });
+
   test('virtual stick moves, drag looks, jump jumps, action picks up sticks, craft button crafts', async ({ browser }) => {
     const { context, page } = await mobilePage(browser);
     await tapStart(page);
