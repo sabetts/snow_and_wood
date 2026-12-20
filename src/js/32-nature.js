@@ -5,7 +5,6 @@ const World = {
   colliders: [], trees: [], items: [], bushes: [], warrens: [], boulders: [],
   snowNodes: [], campDogPos: { x: CAMP.x + 1.8, z: CAMP.z + 1.0 },
   meshes: {}, pickupsMesh: null, chopMesh: null,
-  pickupsDirty: true, chopDirty: true, staticDirty: true
 };
 
 const WARRENS = [
@@ -108,10 +107,6 @@ function addSapling(mb, x, y, z, h, R, seed) {
     const cy = y + h * rng.range(0.62, 0.92);
     mb.blob(x + Math.cos(a) * R * 0.32, cy, z + Math.sin(a) * R * 0.32, R * rng.range(0.52, 0.68), R * rng.range(0.48, 0.62), R * rng.range(0.52, 0.68), seed + i * 9.7, TILE.LEAF, tint([1.16, 1.16, 0.84], rng.range(0.9, 1.08)), { jitter: 0.24, uvScale: 1.3 });
   }
-}
-
-function treeGeometry(tree) {
-  if (tree.kind === 'sapling') { addSapling(null, 0, 0, 0, 0, 0, 0); }
 }
 
 function addTreeToBuilder(mb, tree, lx, ly, lz) {
@@ -238,25 +233,49 @@ function buildCamp(mb) {
   };
   col(-1.25, 1.15, 0.28); col(1.25, 1.15, 0.28); col(0.82, 0.75, 0.45);
   // where the dog waits (in front of the lean-to, beside the fire ring)
-  World.campDogPos = { x: cx + (0.15) * Math.cos(rot) + 1.55 * Math.sin(rot), z: cz - (0.15) * Math.sin(rot) + 1.55 * Math.cos(rot) };
+  // beside the fire ring, not in it: local (-0.85, 2.35) sits clear of the stones and crate
+  World.campDogPos = { x: cx + (-0.85) * Math.cos(rot) + 2.35 * Math.sin(rot), z: cz - (-0.85) * Math.sin(rot) + 2.35 * Math.cos(rot) };
   World.colliders.push({ x: cx, z: cz, r: 1.9, kind: 'camp' }); // keep player out of the tarp interior
 }
 
 function addWarrenBody(mb, w, idx) {
   const y = terrainH(w.x, w.z);
-  const dirtCol = [0.78, 0.66, 0.5];
-  mb.blob(w.x, y + 0.18, w.z, 1.55, 0.55, 1.15, 300 + idx * 7.3, TILE.DIRT, dirtCol, { jitter: 0.2, uvScale: 1.8 });
-  // burrow holes
-  const holes = [[-0.55, 0.58, 0.62], [0.48, 0.52, 0.3], [0.04, 0.45, 0.86]];
+  const dirtA = [0.82, 0.68, 0.5], dirtB = [0.7, 0.57, 0.41], dirtC = [0.6, 0.48, 0.35];
+  const S = 300 + idx * 17.3;
+  // main mound with smaller shoulder lobes and grassy turf on the crown
+  mb.blob(w.x, y + 0.12, w.z - 0.05, 1.72, 0.56, 1.25, S, TILE.DIRT, dirtA, { jitter: 0.22, uvScale: 1.8 });
+  mb.blob(w.x - 0.95, y + 0.1, w.z + 0.12, 0.95, 0.42, 0.86, S + 3.1, TILE.DIRT, dirtB, { jitter: 0.26, uvScale: 1.6 });
+  mb.blob(w.x + 0.92, y + 0.08, w.z - 0.14, 1.0, 0.4, 0.8, S + 6.7, TILE.DIRT, dirtC, { jitter: 0.26, uvScale: 1.6 });
+  // turf patches so it sits in the meadow rather than reading as a mud shell
+  mb.blob(w.x - 0.5, y + 0.5, w.z - 0.45, 0.85, 0.24, 0.62, S + 9.2, TILE.LEAF, [1.0, 1.05, 0.82], { jitter: 0.3, uvScale: 1.5 });
+  mb.blob(w.x + 0.62, y + 0.45, w.z - 0.5, 0.72, 0.2, 0.52, S + 12.8, TILE.LEAF, [0.9, 1.0, 0.8], { jitter: 0.3, uvScale: 1.5 });
+  mb.blob(w.x + 0.15, y + 0.46, w.z + 0.15, 0.55, 0.16, 0.42, S + 15.4, TILE.GRASS, [1.02, 1.0, 0.78], { jitter: 0.3, uvScale: 1.3 });
+  // burrow entrances: raised earth rims with dark mouths tucked inside
+  const holes = [[-0.68, 0.72, 1.0], [0.58, 0.56, 0.86], [0.0, 0.96, 1.08]];
   for (let i = 0; i < holes.length; i++) {
-    const hx = w.x + holes[i][0], hz = w.z + holes[i][2];
-    mb.sphere(hx, y + 0.16, hz, 0.24, 0.2, 0.17, 7, 4, TILE.FLINT, [0.12, 0.1, 0.09], { uvScale: 0.8 });
+    const hx = holes[i][0], hz = holes[i][1], sc = holes[i][2];
+    mb.blob(w.x + hx, y + 0.16, w.z + hz - 0.08, 0.42 * sc, 0.3 * sc, 0.32 * sc, S + 20 + i * 4.3, TILE.DIRT, tint(dirtA, 0.9), { jitter: 0.24, uvScale: 1.2 });
+    mb.sphere(w.x + hx, y + 0.13, w.z + hz + 0.03, 0.23 * sc, 0.19 * sc, 0.15 * sc, 8, 5, TILE.FLINT, [0.1, 0.075, 0.06], { uvScale: 0.7 });
   }
-  // rim grass tufts
+  // roots, pebbles and a scatter of tufts and flowers around the base
   const rng = makeRng(600 + idx * 17);
-  for (let i = 0; i < 8; i++) {
-    const a = rng.range(0, TAU), rr = rng.range(1.1, 1.75);
-    addGrassTuft(mb, w.x + Math.cos(a) * rr, terrainH(w.x + Math.cos(a) * rr, w.z + Math.sin(a) * rr), w.z + Math.sin(a) * rr, rng, rng.range(0.8, 1.2), [0.62, 0.6, 0.3]);
+  beam3(mb, [w.x - 1.15, y + 0.34, w.z - 0.25], [w.x - 1.72, y + 0.08, w.z - 0.65], 0.09, 0.09, TILE.BARK, [0.66, 0.52, 0.38], { uvScale: 1 });
+  beam3(mb, [w.x + 1.1, y + 0.3, w.z + 0.3], [w.x + 1.6, y + 0.05, w.z + 0.62], 0.075, 0.075, TILE.BARK, [0.6, 0.47, 0.34], { uvScale: 1 });
+  for (let i = 0; i < 6; i++) {
+    const a = rng.range(0, TAU), rr = rng.range(1.2, 1.9);
+    const px = w.x + Math.cos(a) * rr, pz = w.z + Math.sin(a) * rr * 0.8;
+    const pr = rng.range(0.11, 0.2);
+    mb.blob(px, terrainH(px, pz) + pr * 0.4, pz, pr, pr * 0.6, pr, 40 + i + idx * 7, TILE.STONE, tint([0.82, 0.8, 0.76], rng.range(0.85, 1.05)), { jitter: 0.22, uvScale: 0.8 });
+  }
+  for (let i = 0; i < 11; i++) {
+    const a = rng.range(0, TAU), rr = rng.range(0.85, 1.75);
+    const gx = w.x + Math.cos(a) * rr, gz = w.z + Math.sin(a) * rr * 0.82;
+    addGrassTuft(mb, gx, terrainH(gx, gz), gz, rng, rng.range(0.85, 1.3), mixCol([0.7, 0.88, 0.42], [0.86, 0.9, 0.46], rng()));
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = rng.range(0, TAU), rr = rng.range(1.5, 2.1);
+    const fx = w.x + Math.cos(a) * rr, fz = w.z + Math.sin(a) * rr;
+    addFlower(mb, fx, terrainH(fx, fz), fz, rng);
   }
 }
 

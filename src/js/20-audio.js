@@ -4,7 +4,7 @@
 const AudioSys = {
   ctx: null, master: null, muted: false, started: false,
   windGain: null, windFilter: null, noiseBuf: null,
-  timers: { bird: 2, chord: 0.6, fire: 0.4, windGust: 6 },
+  timers: { bird: 2, chord: 0.6, fire: 0.4, windGust: 5, gustT: 0, gustAmt: 0 },
   chordIdx: 0, fireLevel: 0, snowLevel: 0, nearWater: 0, listener: null,
   _lastStep: 0
 };
@@ -261,15 +261,25 @@ AudioSys.tick = function (dt, env) {
   this.snowLevel = damp(this.snowLevel, snow, 1.5, dt);
   this.fireLevel = damp(this.fireLevel, env.fire || 0, 3, dt);
   const T = this.timers;
-  // wind bed
+  // wind bed with real gusts (the gust envelope is held for its full duration)
+  const now = this.ctx.currentTime;
   T.windGust -= dt;
   if (T.windGust <= 0) {
-    T.windGust = 5 + Math.random() * 7;
-    const target = 0.035 + this.snowLevel * 0.11 + Math.random() * 0.02;
-    this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 1.8);
-    this.windFilter.frequency.setTargetAtTime(330 + this.snowLevel * 380 + Math.random() * 120, this.ctx.currentTime, 2.0);
-  } else if (this.windGain) {
-    this.windGain.gain.setTargetAtTime(0.028 + this.snowLevel * 0.10 + 0.012 * Math.sin(this.ctx.currentTime * 0.7), this.ctx.currentTime, 0.5);
+    T.windGust = 6 + Math.random() * 8;
+    T.gustT = 1.6 + Math.random() * 1.8;
+    T.gustAmt = 0.035 + Math.random() * 0.05;
+  }
+  if (this.windGain) {
+    if (T.gustT > 0) {
+      T.gustT -= dt;
+      const gust = T.gustAmt * (1 + this.snowLevel * 1.4);
+      this.windGain.gain.setTargetAtTime(0.03 + this.snowLevel * 0.1 + gust, now, 1.1);
+      this.windFilter.frequency.setTargetAtTime(380 + this.snowLevel * 380 + gust * 5200, now, 1.3);
+    } else {
+      const calm = 0.026 + this.snowLevel * 0.095 + 0.008 * Math.sin(now * 0.7);
+      this.windGain.gain.setTargetAtTime(calm, now, 0.9);
+      this.windFilter.frequency.setTargetAtTime(320 + this.snowLevel * 330, now, 1.1);
+    }
   }
   // birds in the valley only
   T.bird -= dt;

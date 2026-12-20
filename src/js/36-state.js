@@ -56,13 +56,18 @@ function costText(cost) {
 }
 
 // ------------------------------- toasts / fx --------------------------------
+function pushToast(entry) {
+  while (G.toasts.length >= 5) {
+    const old = G.toasts.shift();
+    if (old.el && old.el.parentNode) old.el.parentNode.removeChild(old.el);
+  }
+  G.toasts.push(entry);
+}
 function toast(text, iconKey) {
-  G.toasts.push({ text, icon: iconKey || null, t: 2.8, life: 2.8 });
-  if (G.toasts.length > 5) G.toasts.shift();
+  pushToast({ text, icon: iconKey || null, t: 2.8, life: 2.8 });
 }
 function toastPickup(key, n) {
-  G.toasts.push({ text: `+${n} ${RES_NAMES[key] || key}`, icon: key, t: 2.0, life: 2.0, small: true });
-  if (G.toasts.length > 5) G.toasts.shift();
+  pushToast({ text: `+${n} ${RES_NAMES[key] || key}`, icon: key, t: 2.0, life: 2.0, small: true });
 }
 function fxPuff(x, y, z, n, col, spread, size, add) {
   for (let i = 0; i < n; i++) {
@@ -137,22 +142,24 @@ function cabinFxPoint(id) {
 // ------------------------------- eating / resting ---------------------------
 function eatFood(kind) {
   if (G.dead) return false;
+  if (G.health >= 99.5) { AudioSys.click(); return false; }
   if (kind === 'berries' && G.inv.berries > 0) {
     G.inv.berries--; G.health = Math.min(100, G.health + 18); G.healFlash = 0.6;
-    AudioSys.eat(); toastPickup('berries', 1); fxHearts(Player.pos.x, Player.pos.y + 0.8, Player.pos.z); refreshUI(); return true;
+    AudioSys.eat(); toast('Ate berries (+18)', 'berries'); fxHearts(Player.pos.x, Player.pos.y + 0.8, Player.pos.z); refreshUI(); return true;
   }
   if (kind === 'cooked' && G.inv.cooked > 0) {
     G.inv.cooked--; G.health = Math.min(100, G.health + 55); G.warmth = 100; G.healFlash = 0.8;
-    AudioSys.eat(); AudioSys.heal(); toast('Cooked meat eaten', 'cooked'); fxHearts(Player.pos.x, Player.pos.y + 0.8, Player.pos.z); refreshUI(); return true;
+    AudioSys.eat(); AudioSys.heal(); toast('Cooked meat eaten (+55)', 'cooked'); fxHearts(Player.pos.x, Player.pos.y + 0.8, Player.pos.z); refreshUI(); return true;
   }
   if (kind === 'meat' && G.inv.meat > 0) {
     G.inv.meat--; G.health = Math.min(100, G.health + 10);
-    AudioSys.eat(); toast('Raw meat... it will do', 'meat'); refreshUI(); return true;
+    AudioSys.eat(); toast('Raw meat... it will do (+10)', 'meat'); refreshUI(); return true;
   }
   return false;
 }
 function eatBestFood() {
   if (G.dead) return;
+  if (G.health >= 99.5) { AudioSys.click(); return; }
   const hurt = 100 - G.health;
   if (G.inv.cooked > 0 && hurt > 25) { eatFood('cooked'); return; }
   if (G.inv.berries > 0) { eatFood('berries'); return; }
@@ -173,7 +180,7 @@ function restInBed() {
   AudioSys.sleep();
   fadeOut(() => {
     G.health = 100; G.warmth = 100; G.respawn.x = SITE.x; G.respawn.z = SITE.z + 4.6;
-    toast('Rested by the hearth', 'bed');
+    toast(World.cabin.hearth ? 'Rested by the hearth' : 'Rested in your bed', 'bed');
   }, 0.9);
   return true;
 }
@@ -204,7 +211,10 @@ function die(cause) {
     if (G.dog.found) { G.dog.x = G.respawn.x + 1.4; G.dog.z = G.respawn.z + 1.4; G.dog.stuckT = 0; }
     G.fade.dir = -1; // fade back in
     refreshUI();
-    toast(cause === 'cold' ? 'You woke by the valley trail, half-frozen' : 'You wake, bruised but breathing');
+    const atCabin = G.respawn.z < 20;
+    toast(cause === 'cold'
+      ? (atCabin ? 'You wake outside your cabin, half-frozen' : 'You wake by the valley trail, half-frozen')
+      : (atCabin ? 'You wake outside your cabin, bruised but breathing' : 'You wake by the valley trail, bruised but breathing'));
   }, 1.1);
 }
 function fadeOut(cb, speed) {
@@ -258,7 +268,6 @@ function spawnHare(warrenIdx) {
   G.hares.push(h);
   return h;
 }
-function freeHaresInWarren(idx) { return G.hares.filter(h => h.warren === idx && h.state !== 'removed' && h.state !== 'trapped' && h.state !== 'toTrap').length; }
 function rebuildTrapsMesh() {
   if (!G.trapsMesh) return;
   const mb = new MeshBuilder();
@@ -294,7 +303,14 @@ function canSetTrapAt(x, z) {
   if (distToPond(x, z) < POND.r + 1.0 && terrainH(x, z) < POND.waterY + 0.4) return false;
   if (terrainSlope(x, z) > 0.72) return false;
   for (const t of G.traps) if (dist2(x, z, t.x, t.z) < 1.8) return false;
+  for (const c of World.colliders) if (c.r > 0 && dist2(x, z, c.x, c.z) < c.r + 0.55) return false;
   return true;
+}
+function trapTrackHint(t) {
+  if (t.state === 'armed') return 'a hare is on its way';
+  let gap = 1e9;
+  for (const w of World.warrens) gap = Math.min(gap, dist2(t.x, t.z, w.x, w.z) - w.r);
+  return gap <= 6.6 ? 'tracks in the grass' : 'no tracks here';
 }
 function placeTrapAt(x, z) {
   if (G.inv.traps <= 0 || !canSetTrapAt(x, z)) return false;
@@ -344,6 +360,60 @@ function collectCaughtTrap(t) {
   refreshUI();
 }
 
+
+// Shared collision helpers for critters (circles against world colliders + cabin boxes)
+function _pushOutBox(x, z, b, r) {
+  const nx = clamp(x, b.x0, b.x1), nz = clamp(z, b.z0, b.z1);
+  const dx = x - nx, dz = z - nz, d = Math.hypot(dx, dz);
+  if (d < r) {
+    if (d > 1e-4) { x = nx + dx / d * r; z = nz + dz / d * r; }
+    else {
+      const dl = x - b.x0, dr = b.x1 - x, dt = z - b.z0, db = b.z1 - z, m = Math.min(dl, dr, dt, db);
+      if (m === dl) x = b.x0 - r; else if (m === dr) x = b.x1 + r; else if (m === dt) z = b.z0 - r; else z = b.z1 + r;
+    }
+  }
+  return [x, z];
+}
+function resolveCritterColliders(x, z, r, mode) {
+  for (const c of World.colliders) {
+    if (c.r <= 0) continue;
+    const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), min = c.r + r;
+    if (d < min) {
+      if (d > 1e-4) { x = c.x + dx / d * min; z = c.z + dz / d * min; }
+      else x = c.x + min;
+    }
+  }
+  if (mode === 'dog' || mode === 'bear') {
+    const boxes = getCabinBoxes();
+    for (const b of boxes) { const p = _pushOutBox(x, z, b, r); x = p[0]; z = p[1]; }
+  }
+  if (mode === 'bear' && World.cabin.walls >= 7) {
+    // bears never squeeze through the doorway or try to occupy the cabin
+    const fp = { x0: SITE.x - SITE.hw - 0.55, x1: SITE.x + SITE.hw + 0.55, z0: SITE.z - SITE.hd - 0.55, z1: SITE.z + SITE.hd + 0.55 };
+    const p = _pushOutBox(x, z, fp, r);
+    return [clamp(p[0], -86, 86), clamp(p[1], -86, 86)];
+  }
+  const rr = Math.hypot(x, z);
+  if (rr > 86) { x = x / rr * 86; z = z / rr * 86; }
+  return [x, z];
+}
+// Try a straight step; if blocked, slide along one axis to slip around trees and posts.
+function critterStep(x, z, dx, dz, r, mode) {
+  const want = Math.hypot(dx, dz);
+  if (want < 1e-6) return [x, z];
+  let res = resolveCritterColliders(x + dx, z + dz, r, mode);
+  const prog = (a) => ((a[0] - x) * dx + (a[1] - z) * dz) / want;
+  let pr = prog(res);
+  if (pr < want * 0.45) {
+    const a = resolveCritterColliders(x + dx, z, r, mode);
+    const b = resolveCritterColliders(x, z + dz, r, mode);
+    const pa = prog(a), pb = prog(b);
+    if (pa >= pb && pa > pr) { res = a; pr = pa; }
+    else if (pb > pr) { res = b; pr = pb; }
+  }
+  return res;
+}
+
 function updateHares(dt) {
   // respawns
   for (let i = G.hareRespawn.length - 1; i >= 0; i--) {
@@ -377,7 +447,8 @@ function updateHares(dt) {
         continue;
       }
       const sp = 3.0;
-      h.x += dx / d * sp * dt; h.z += dz / d * sp * dt;
+      const moved = critterStep(h.x, h.z, dx / d * sp * dt, dz / d * sp * dt, 0.2, 'hare');
+      h.x = moved[0]; h.z = moved[1];
       h.facing = angleLerp(h.facing, Math.atan2(dx, dz), 1 - Math.exp(-10 * dt));
       h.hop = 1; h.phase += dt * 13;
       h.y = terrainH(h.x, h.z);
@@ -395,10 +466,11 @@ function updateHares(dt) {
       const dwx = nx - w.x, dwz = nz - w.z, dw = Math.hypot(dwx, dwz);
       const maxR = w.r + 2.5;
       if (dw > maxR) { nx = w.x + dwx / dw * maxR; nz = w.z + dwz / dw * maxR; }
-      if (terrainH(nx, nz) < POND.waterY + 0.4) { nx = h.x; nz = h.z; }
-      const moved = Math.hypot(nx - h.x, nz - h.z);
-      h.x = nx; h.z = nz;
-      if (moved > 0.001) h.facing = angleLerp(h.facing, Math.atan2(nx - h.x + ax, nz - h.z + az), 1 - Math.exp(-8 * dt));
+      let move = critterStep(h.x, h.z, nx - h.x, nz - h.z, 0.2, 'hare');
+      if (terrainH(move[0], move[1]) < POND.waterY + 0.4) move = [h.x, h.z];
+      const mdx = move[0] - h.x, mdz = move[1] - h.z, moved = Math.hypot(mdx, mdz);
+      h.x = move[0]; h.z = move[1];
+      if (moved > 0.001) h.facing = angleLerp(h.facing, Math.atan2(mdx, mdz), 1 - Math.exp(-8 * dt));
       h.phase += dt * 17; h.hop = damp(h.hop, 1, 10, dt);
       if (h.fleeT <= 0) { h.state = 'wander'; h.moving = false; h.timer = 0.6 + Math.random() * 1.6; }
       h.y = terrainH(h.x, h.z);
@@ -410,7 +482,10 @@ function updateHares(dt) {
       if (d < 0.15) { h.moving = false; h.timer = 1.0 + Math.random() * 2.8; }
       else {
         const sp = 1.45;
-        h.x += dx / d * sp * dt; h.z += dz / d * sp * dt;
+        const before = [h.x, h.z];
+        const moved = critterStep(h.x, h.z, dx / d * sp * dt, dz / d * sp * dt, 0.2, 'hare');
+        h.x = moved[0]; h.z = moved[1];
+        if (Math.hypot(h.x - before[0], h.z - before[1]) < sp * dt * 0.25) { h.moving = false; h.timer = 0.5 + Math.random() * 1.5; }
         h.facing = angleLerp(h.facing, Math.atan2(dx, dz), 1 - Math.exp(-7 * dt));
         h.phase += dt * 9.5; h.hop = damp(h.hop, 1, 9, dt);
       }
@@ -435,24 +510,8 @@ function updateHares(dt) {
 
 // ------------------------------- dog AI -------------------------------------
 function resolveDogCollisions(x, z, r) {
-  for (const c of World.colliders) {
-    if (c.r <= 0) continue;
-    const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), min = c.r + r;
-    if (d < min && d > 1e-4) { x = c.x + dx / d * min; z = c.z + dz / d * min; }
-  }
-  const boxes = getCabinBoxes();
-  for (const b of boxes) {
-    if (b.tag === 'hearth' || b.tag === 'bed' || b.tag === 'door') continue;
-    const nx = clamp(x, b.x0, b.x1), nz = clamp(z, b.z0, b.z1);
-    const dx = x - nx, dz = z - nz, d = Math.hypot(dx, dz);
-    if (d < r) {
-      if (d > 1e-4) { x = nx + dx / d * r; z = nz + dz / d * r; }
-      else {
-        const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-        if (Math.abs(x - cx) > Math.abs(z - cz)) x = (x < cx ? b.x0 - r : b.x1 + r); else z = (z < cz ? b.z0 - r : b.z1 + r);
-      }
-    }
-  }
+  let res = resolveCritterColliders(x, z, r, 'dog');
+  x = res[0]; z = res[1];
   // stay out of deep water
   if (terrainH(x, z) < POND.waterY + 0.12 && distToPond(x, z) < 12.5) {
     const dx = x - POND.x, dz = z - POND.z, d = Math.hypot(dx, dz) || 1;
@@ -473,7 +532,7 @@ function updateDog(dt) {
     if (d.barkTimer <= 0) {
       d.barkTimer = distP < 18 ? 2.8 + Math.random() * 2.5 : 5.5 + Math.random() * 3;
       if (distP < 32) {
-        const vol = clamp(1 - distP / 34, 0.1, 0.9);
+        const vol = clamp(1.12 - distP / 34, 0.24, 0.95);
         AudioSys.dogBark(vol); d.barkT = 0.35; d.hopT = 0.25;
       }
     }
@@ -513,7 +572,7 @@ function updateDog(dt) {
     if (distT < 2.2) d.facing = angleLerp(d.facing, Math.atan2(px - d.x, pz - d.z), 1 - Math.exp(-2.2 * dt));
   }
   // catch-up teleport
-  if (distP > 26 || d.stuckT > 3.2) {
+  if (distP > 20 || d.stuckT > 3.2) {
     let sp = resolveDogCollisions(tx, tz, 0.36);
     if (terrainH(sp[0], sp[1]) < POND.waterY + 0.2) sp = resolveDogCollisions(px, pz, 0.36);
     d.x = sp[0]; d.z = sp[1]; d.stuckT = 0; d.idleT = 0;
@@ -551,54 +610,52 @@ function updateBear(dt) {
   const playerInsideCabin = World.cabin.footing && Math.abs(P.pos.x - SITE.x) < SITE.hw - 0.2 && Math.abs(P.pos.z - SITE.z) < SITE.hd - 0.2 && World.cabin.walls >= 8;
   let tx, tz, speed = 0;
   if (b.state === 'patrol') {
-    const wp = BEAR_PATH[b.wp];
+    let wp = BEAR_PATH[b.wp];
+    if (Math.hypot(wp[0] - b.x, wp[1] - b.z) < 1.8) { b.wp = (b.wp + 1) % BEAR_PATH.length; wp = BEAR_PATH[b.wp]; }
     tx = wp[0]; tz = wp[1];
     speed = 1.45 * (0.8 + 0.3 * Math.sin(G.time * 0.23 + 2));
     if (distP < 10.5 && !G.dead && !playerInsideCabin && G.state === 'playing') {
       b.state = 'chase'; b.chaseT = 0; b.roarT = 0.85;
+      tx = P.pos.x; tz = P.pos.z;
       AudioSys.bearGrowl(clamp(1 - distP / 26, 0.45, 1));
       if (G.dog.found) { G.dog.alertT = 2.8; G.dog.barkT = 0.36; }
-      if (!b.seenPlayer) { b.seenPlayer = true; }
       G.stats.bears++;
     }
   } else if (b.state === 'chase') {
     b.chaseT += dt;
     tx = P.pos.x; tz = P.pos.z;
     speed = 5.15;
-    if (G.dead) { b.state = 'return'; b.roarT = 0.4; }
+    // a shut cabin (or one with its walls up) is a safe haven: the bear gives up at the threshold
+    if (G.dead || playerInsideCabin) { b.state = 'return'; b.roarT = 0.4; }
     else if (distP < 2.9 && b.attackCD <= 0) {
       b.attackCD = 1.75; b.lungeT = 0.5; b.roarT = 0.3;
       AudioSys.bearHit();
       takeDamage(30, b.x, b.z, 'bear');
       if (G.dog.found) { G.dog.alertT = 2.6; G.dog.barkT = 0.36; }
-    } else if (distP > 26 || b.chaseT > 16 || playerInsideCabin) {
+    } else if (distP > 26 || b.chaseT > 16) {
       b.state = 'return'; b.roarT = 0.45;
       AudioSys.bearGrowl(clamp(1 - distP / 30, 0.25, 0.7));
     }
-  } else { // return
-    const wp = BEAR_PATH[b.wp];
+  } else { // return to the patrol loop
+    let wp = BEAR_PATH[b.wp];
+    if (Math.hypot(wp[0] - b.x, wp[1] - b.z) < 1.6) {
+      b.wp = (b.wp + 1) % BEAR_PATH.length; b.state = 'patrol'; wp = BEAR_PATH[b.wp];
+    }
     tx = wp[0]; tz = wp[1];
     speed = 2.1;
-    if (Math.hypot(tx - b.x, tz - b.z) < 1.6) { b.wp = (b.wp + 1) % BEAR_PATH.length; b.state = 'patrol'; }
-    if (distP < 8 && !G.dead && !playerInsideCabin) { b.state = 'chase'; b.chaseT = 0; b.roarT = 0.7; AudioSys.bearGrowl(0.8); }
-  }
-  if (b.state === 'patrol' && Math.hypot(tx - b.x, tz - b.z) < 1.8) {
-    b.wp = (b.wp + 1) % BEAR_PATH.length;
-    const wp = BEAR_PATH[b.wp]; tx = wp[0]; tz = wp[1];
+    if (distP < 8 && !G.dead && !playerInsideCabin && G.state === 'playing') {
+      b.state = 'chase'; b.chaseT = 0; b.roarT = 0.7; tx = P.pos.x; tz = P.pos.z; AudioSys.bearGrowl(0.8);
+    }
   }
   const dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz) || 1;
-  // pause briefly on arrival at patrol waypoints
   b.speed = damp(b.speed, speed, 4, dt);
   if (b.speed > 0.05) {
-    let nx = b.x + dx / d * b.speed * dt, nz = b.z + dz / d * b.speed * dt;
-    // don't wade into deep water or through the pond
-    if (terrainH(nx, nz) < POND.waterY + 0.25 && distToPond(nx, nz) < 12.8) { nx = b.x; nz = b.z; }
-    // keep out of the cabin interior while chasing
-    if (playerInsideCabin && Math.abs(nx - SITE.x) < SITE.hw + 0.8 && Math.abs(nz - SITE.z) < SITE.hd + 0.8) {
-      nx = b.x; nz = b.z;
+    const stepLen = b.speed * dt;
+    const nudged = critterStep(b.x, b.z, dx / d * stepLen, dz / d * stepLen, 0.82, 'bear');
+    // don't wade into the pond
+    if (!(terrainH(nudged[0], nudged[1]) < POND.waterY + 0.25 && distToPond(nudged[0], nudged[1]) < 12.8)) {
+      b.x = nudged[0]; b.z = nudged[1];
     }
-    const r = Math.hypot(nx, nz); if (r > 86) { nx = nx / r * 86; nz = nz / r * 86; }
-    b.x = nx; b.z = nz;
     if (d > 0.05) b.facing = angleLerp(b.facing, Math.atan2(dx, dz), 1 - Math.exp(-(b.state === 'chase' ? 7 : 3.2) * dt));
     b.phase += dt * (2.0 + b.speed * 2.25);
   } else {
@@ -654,7 +711,7 @@ function updateVitals(dt) {
 // ------------------------------- tree felling -------------------------------
 function hitTree(tree) {
   tree.hits++;
-  Player.actionT = Player.actionDur; Player.chopHit = false;
+  Player.actionT = Player.actionDur;
   const cx = lerp(Player.pos.x, tree.x, 0.6), cz = lerp(Player.pos.z, tree.z, 0.6);
   const cy = tree.y + (tree.kind === 'sapling' ? 1.2 : 1.5);
   const hx = tree.x - (cx - tree.x) * 0.0;
@@ -678,7 +735,6 @@ function fellTree(tree) {
   tree.fallMesh = uploadMesh(mb, { dynamic: true });
   G.stats.trees++;
   rebuildChopMesh();
-  World.staticDirty = true;
 }
 function updateFallingTrees(dt) {
   for (const t of World.trees) {
@@ -706,8 +762,6 @@ function updateFallingTrees(dt) {
       fxPuff(ix, terrainH(ix, iz) + 0.25, iz, 12, [0.72, 0.62, 0.48], 2.2, 0.3, false);
       AudioSys.place();
       rebuildChopMesh();
-      World.staticDirty = true;
     }
   }
 }
-function refreshPlayerVisuals() { if (Rigs.ready) buildPlayerRig(); }

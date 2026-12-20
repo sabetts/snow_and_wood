@@ -18,6 +18,11 @@ function buildPlayerRig() {
   if (!Rigs.ready) return;
   const wear = G.wear;
   const P = Rigs.player;
+  // free the previous outfit's GPU buffers before replacing them
+  const old = new Set();
+  for (const k of ['torso', 'head', 'armL', 'armR', 'armRNoAxe', 'legL', 'legR']) {
+    if (P[k] && !old.has(P[k])) { old.add(P[k]); disposeMesh(P[k]); }
+  }
   // ---- torso ----
   P.torso = buildPart(mb => {
     const baseCol = wear.shirt ? C_FUR : C_SKIN;
@@ -74,7 +79,7 @@ function buildPlayerRig() {
     }
   });
   // ---- arms ----
-  const buildArm = (side) => buildPart(mb => {
+  const buildArm = (side, withAxe) => buildPart(mb => {
     const sleeve = wear.shirt;
     _limb(mb, 0.52, 0.072, 0.092, TILE.FUR, sleeve ? C_FUR : C_SKIN);
     if (sleeve) {
@@ -87,8 +92,8 @@ function buildPlayerRig() {
     } else {
       mb.sphere(0, -0.59, 0.01, 0.07, 0.082, 0.072, 7, 5, TILE.FUR, tint(C_SKIN, 0.97), { uvScale: 0.7 });
     }
-    // stone axe held in right hand (hidden while both arms are carrying)
-    if (side > 0 && G.inv.axe > 0 && !G.carry) {
+    // stone axe held in right hand (the no-axe variant is swapped in while carrying)
+    if (side > 0 && withAxe) {
       const wood = [0.72, 0.58, 0.42];
       beam3(mb, [0.0, -0.56, -0.3], [0.0, -0.62, 0.66], 0.065, 0.065, TILE.BARK, wood, { uvScale: 0.9 });
       // binding + flint head
@@ -97,8 +102,9 @@ function buildPlayerRig() {
       mb.box(0, -0.88, 0.64, 0.055, 0.14, 0.17, TILE.FLINT, [0.72, 0.76, 0.86], { uvScale: 0.8, emit: 0.04 });
     }
   });
-  P.armL = buildArm(-1);
-  P.armR = buildArm(1);
+  P.armL = buildArm(-1, false);
+  P.armR = buildArm(1, true);
+  P.armRNoAxe = G.inv.axe > 0 ? buildArm(1, false) : P.armR;
   // ---- legs ----
   const buildLeg = () => buildPart(mb => {
     if (wear.pants) {
@@ -280,6 +286,11 @@ function buildRigs() {
 function getPlayerCalls(time) {
   const P = Rigs.player, pl = Player, pos = pl.pos, out = [];
   if (!P.torso) return out;
+  // when the orbit camera is squeezed right up against the hero, hide the model instead of filling the screen
+  if (G.state !== 'intro' && !G.modal) {
+    const cd = Math.hypot(pl.camPos.x - pos.x, pl.camPos.y - (pos.y + 1.35), pl.camPos.z - pos.z);
+    if (cd < 1.45) return out;
+  }
   const amp = pl.grounded ? clamp(pl.speed / 4.6, 0, 1.3) : 0;
   const ph = pl.walkPhase;
   const bob = (pl.grounded ? Math.abs(Math.sin(ph)) * 0.045 * amp : 0);
@@ -289,12 +300,12 @@ function getPlayerCalls(time) {
   // legs
   let legL = Math.sin(ph) * 0.66 * amp, legR = -legL;
   if (!pl.grounded) { legL = -0.3; legR = 0.28; }
-  if (pl.vy > 1) { legL = -0.45; legR = 0.2; }
+  if (pl.vel.y > 1) { legL = -0.45; legR = 0.2; }
   // arms
   let armLx = -Math.sin(ph) * 0.6 * amp, armRx = Math.sin(ph) * 0.6 * amp;
   let armLz = -0.1, armRz = 0.1;
   const act = pl.actionT > 0 ? 1 - pl.actionT / pl.actionDur : -1;
-  if (pl.carry) {
+  if (G.carry) {
     armLx = -2.15; armRx = -2.05; armLz = -0.34; armRz = 0.3;
   } else if (act >= 0) {
     // swing right arm overhead down
@@ -311,9 +322,10 @@ function getPlayerCalls(time) {
   out.push({ mesh: P.torso, matrix: torsoM, cast: true });
   out.push({ mesh: P.head, matrix: m4mul(base, m4mul(m4translate(0, 1.47, 0.025), m4mul(m4rotX(lean * 0.4 + Math.sin(time * 1.3) * 0.015), m4rotY(pl.headYaw || 0)))), cast: true });
   out.push({ mesh: P.armL, matrix: m4mul(torsoM, m4mul(m4translate(-0.31, 0.5, 0), m4mul(m4rotZ(armLz), m4rotX(armLx)))), cast: true });
-  out.push({ mesh: P.armR, matrix: m4mul(torsoM, m4mul(m4translate(0.31, 0.5, 0), m4mul(m4rotZ(armRz), m4rotX(armRx)))), cast: true });
-  if (pl.carry === 'log') out.push({ mesh: Rigs.carryLog, matrix: base, cast: true, dynamic: true });
-  else if (pl.carry === 'pole') out.push({ mesh: Rigs.carryPole, matrix: base, cast: true, dynamic: true });
+  const armRMesh = (G.carry || G.inv.axe <= 0) ? P.armRNoAxe : P.armR;
+  out.push({ mesh: armRMesh, matrix: m4mul(torsoM, m4mul(m4translate(0.31, 0.5, 0), m4mul(m4rotZ(armRz), m4rotX(armRx)))), cast: true });
+  if (G.carry === 'log') out.push({ mesh: Rigs.carryLog, matrix: base, cast: true, dynamic: true });
+  else if (G.carry === 'pole') out.push({ mesh: Rigs.carryPole, matrix: base, cast: true, dynamic: true });
   return out;
 }
 

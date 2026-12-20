@@ -127,10 +127,11 @@ function rebuildCabinMesh() {
   // ---- roof pole frame (5 saplings) ----
   const eaveZ = hd + S.roofOver;
   const yRidge = floor + S.wallTop + S.ridgeH;
-  const eaveY = wallTopY + 0.06;
+  // eaves drop below the top log so the roof underside meets the wall plate at z = +/-hd
+  const eaveY = wallTopY - 0.56;
   const poles = Math.max(0, Math.min(5, c.poles));
   const poleCol = [1.16, 1.0, 0.78];
-  if (poles >= 1) addRoundLog(mb, [-hw - 0.62, yRidge, 0], [hw + 0.62, yRidge, 0], 0.14, TILE.FUR, poleCol, [1.02, 0.86, 0.64], 7);
+  if (poles >= 1) addRoundLog(mb, [-hw - 0.46, yRidge, 0], [hw + 0.46, yRidge, 0], 0.14, TILE.FUR, poleCol, [1.02, 0.86, 0.64], 7);
   const rafterDefs = [[-1.72, 1], [-1.72, -1], [1.72, 1], [1.72, -1]];
   for (let i = 0; i < Math.max(0, poles - 1); i++) {
     const rd = rafterDefs[i];
@@ -148,15 +149,17 @@ function rebuildCabinMesh() {
     mb.push(m4mul(m4translate(0, cy, -dz / 2), m4rotX(-ang)));
     mb.box(0, 0, 0, wRoof, 0.17, slope + 0.14, TILE.SHINGLE, tint(roofCol, 0.93), { uvScale: 2.2 });
     mb.pop();
-    addRoundLog(mb, [-hw - 0.6, yRidge + 0.2, 0], [hw + 0.6, yRidge + 0.2, 0], 0.12, TILE.BARK, [0.78, 0.64, 0.48], capCol, 7);
-    // gable end triangles
+    // ridge cap: sits inside the shingle width so its ends don't poke out as pale nubs
+    addRoundLog(mb, [-hw - 0.46, yRidge + 0.26, 0], [hw + 0.46, yRidge + 0.26, 0], 0.11, TILE.BARK, [0.8, 0.66, 0.5], [1.04, 0.8, 0.52], 7);
+    // gable end triangles overlap the roof underside and wall plate, sealing the interior
     for (const sx of [-1, 1]) {
-      const gx = sx * (hw + 0.04);
-      mb.tri([gx, wallTopY, hd], [gx, yRidge - 0.06, 0], [gx, wallTopY, -hd], [0.88, 0.72, 0.54], TILE.WOOD, { doubleSided: true, uvScale: 1.9 });
+      const gx = sx * (hw + 0.05);
+      mb.tri([gx, wallTopY + 0.02, hd + 0.16], [gx, yRidge + 0.14, 0], [gx, wallTopY + 0.02, -(hd + 0.16)], [0.88, 0.72, 0.54], TILE.WOOD, { doubleSided: true, uvScale: 1.9 });
       // little round attic vent
-      mb.sphere(gx + sx * 0.06, wallTopY + S.ridgeH * 0.38, 0, 0.05, 0.24, 0.24, 8, 5, TILE.FLINT, [0.22, 0.19, 0.17], { uvScale: 0.7 });
-      mb.box(gx + sx * 0.075, wallTopY + S.ridgeH * 0.38, 0, 0.05, 0.07, 0.42, TILE.WOOD, woodDark, { shade: false });
-      mb.box(gx + sx * 0.075, wallTopY + S.ridgeH * 0.38, 0, 0.05, 0.42, 0.07, TILE.WOOD, woodDark, { shade: false });
+      const vy = wallTopY + 0.72;
+      mb.sphere(gx + sx * 0.06, vy, 0, 0.05, 0.24, 0.24, 8, 5, TILE.FLINT, [0.22, 0.19, 0.17], { uvScale: 0.7 });
+      mb.box(gx + sx * 0.075, vy, 0, 0.05, 0.07, 0.42, TILE.WOOD, woodDark, { shade: false });
+      mb.box(gx + sx * 0.075, vy, 0, 0.05, 0.42, 0.07, TILE.WOOD, woodDark, { shade: false });
     }
   }
 

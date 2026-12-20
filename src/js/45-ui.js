@@ -33,8 +33,9 @@ const ICONS = {
   heart: '<path d="M12 20.5C6.4 16.6 3 13.4 3 9.4 3 6.6 5.1 4.7 7.6 4.7c1.7 0 3.3.9 4.4 2.5 1.1-1.6 2.7-2.5 4.4-2.5C18.9 4.7 21 6.6 21 9.4c0 4-3.4 7.2-9 11.1z" fill="#e0574b"/>',
   snow: '<g stroke="#bfe2f7" stroke-width="1.7" stroke-linecap="round" fill="none"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17"/><path d="M9.5 4.2L12 6l2.5-1.8M9.5 19.8L12 18l2.5 1.8"/></g>'
 };
+const ICON_ALIASES = { sticks: 'stick', stones: 'stone', ironstone: 'iron', traps: 'trap', rawmeat: 'meat', logs: 'log', poles: 'pole' };
 function iconHTML(name, extraClass) {
-  const key = ICONS[name] ? name : 'leaf';
+  const key = ICONS[name] ? name : (ICON_ALIASES[name] && ICONS[ICON_ALIASES[name]] ? ICON_ALIASES[name] : 'leaf');
   const body = ICONS[key] || '<path d="M5 19c1-8 5-13 14-14-1 9-6 13-14 14z" fill="#7fa65e"/>';
   return `<svg class="ico ico-${key}${extraClass ? ' ' + extraClass : ''}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 }
@@ -107,6 +108,7 @@ function setupUI() {
     document.body.classList.remove('intro-mode');
     document.getElementById('hud').classList.remove('hidden');
     AudioSys.start();
+    G.dog.barkTimer = 0.75; // line the opening bark up with the hint toast
     Player.camYaw = 0; Player.camPitch = -0.24; Player.camPos.x = Player.pos.x; Player.camPos.z = Player.pos.z + 6.4;
     refreshUI();
     if (TouchUI.mode === 'desktop') canvas.focus && canvas.focus();
@@ -126,9 +128,9 @@ function setupUI() {
     const m = AudioSys.toggleMute();
     btnMute.innerHTML = iconHTML(m ? 'soundOff' : 'sound');
   };
-  btnMute.addEventListener('click', (e) => { e.stopPropagation(); toggleMute(); });
-  btnEat.addEventListener('click', (e) => { e.stopPropagation(); if (G.state === 'playing' && !G.modal) eatBestFood(); });
-  btnCraft.addEventListener('click', (e) => { e.stopPropagation(); if (G.state === 'playing' && !G.modal) openModal('craft'); });
+  btnMute.addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); toggleMute(); });
+  btnEat.addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); if (G.state === 'playing' && !G.modal) eatBestFood(); });
+  btnCraft.addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); if (G.state === 'playing' && !G.modal) openModal('craft'); });
   document.getElementById('modalClose').addEventListener('click', () => closeModal());
   modalEl.addEventListener('click', (e) => {
     if (e.target === modalEl) { closeModal(); return; }
@@ -139,11 +141,11 @@ function setupUI() {
     if (act === 'craft') changed = craftRecipe(id);
     else if (act === 'build') changed = buildAddon(id);
     else if (act === 'eat') changed = eatFood(id);
-    if (changed) { AudioSys.click(); renderCraftModal(); }
+    if (changed) AudioSys.click();
   });
   // Prompt button (desktop click / touch tap)
-  document.getElementById('promptBtn').addEventListener('click', (e) => { e.stopPropagation(); doInteract(); });
-  document.getElementById('btnAct').addEventListener('click', (e) => { e.stopPropagation(); if (TouchUI.mode === 'touch') doInteract(); });
+  document.getElementById('promptBtn').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); doInteract(); });
+  document.getElementById('btnAct').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); if (TouchUI.mode === 'touch') doInteract(); });
 
   // ------------------------------ keyboard ---------------------------------
   window.addEventListener('keydown', (e) => {
@@ -159,7 +161,17 @@ function setupUI() {
       return;
     }
     if (G.modal === 'craft') {
-      if (e.code === 'Escape' || ((e.code === 'KeyC' || e.code === 'Tab') && !e.repeat)) { e.preventDefault(); closeModal(); }
+      if (e.code === 'Escape' || (e.code === 'KeyC' && !e.repeat)) { e.preventDefault(); closeModal(); return; }
+      if (e.code === 'Tab') {
+        const focusables = [...modalEl.querySelectorAll('button:not(:disabled)')].filter(b => b.offsetParent !== null);
+        if (!focusables.length) { e.preventDefault(); return; }
+        const idx = focusables.indexOf(document.activeElement);
+        if (e.shiftKey) {
+          if (idx <= 0) { e.preventDefault(); focusables[focusables.length - 1].focus(); }
+        } else if (idx === -1 || idx === focusables.length - 1) {
+          e.preventDefault(); focusables[0].focus();
+        }
+      }
       return;
     }
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -277,6 +289,7 @@ function clearInputs() {
   TouchUI.keys = {};
   Input.moveX = 0; Input.moveZ = 0; Input.sprint = false; Input.lookDX = 0; Input.lookDY = 0; Input.jumpPressed = false; Input.dragging = false;
   TouchUI.joyId = null; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.lookId = null;
+  const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = 'translate(0px, 0px)';
 }
 
 // ------------------------------- modal control ------------------------------
@@ -289,12 +302,15 @@ function openModal(kind, opts) {
   const el = document.getElementById('modal');
   el.classList.remove('hidden');
   renderCraftModal(opts || {});
+  const first = el.querySelector('[data-act]:not(:disabled)') || el.querySelector('#modalClose');
+  if (first) first.focus({ preventScroll: true });
 }
 function closeModal() {
   if (G.modal !== 'craft') return;
   G.modal = null;
   document.getElementById('modal').classList.add('hidden');
   document.body.classList.remove('modal-open');
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   AudioSys.click();
 }
 
@@ -302,8 +318,8 @@ function costChipsHTML(cost) {
   let h = '';
   for (const k in cost) {
     const have = G.inv[k] || 0, need = cost[k];
-    const icon = k === 'ironstone' ? 'iron' : k;
-    h += `<span class="cost-chip${have < need ? ' miss' : ''}">${iconHTML(icon)}${have}/${need}</span>`;
+    const ok = have >= need;
+    h += `<span class="cost-chip${ok ? '' : ' miss'}">${iconHTML(k)}${ok ? need : have + '/' + need}</span>`;
   }
   return h;
 }
@@ -316,16 +332,17 @@ function renderCraftModal(opts) {
   // provisions
   h += `<div class="sec-head"><h3>Provisions</h3><span class="sec-note">${Math.round(G.health)} / 100 vitality</span></div><div class="recipe-grid provisions">`;
   const provs = [['berries', 'Berries', '+18 vitality'], ['meat', 'Raw Meat', '+10 · cook it at a hearth'], ['cooked', 'Cooked Meat', '+55 · warms you through']];
+  const full = G.health >= 99.5;
   for (const p of provs) {
-    const n = G.inv[p[0]], can = n > 0;
-    h += `<div class="recipe"><div class="r-ico">${iconHTML(p[0])}</div><div class="r-main"><div class="r-name">${p[1]} <span style="font-weight:600;color:#82694f">× ${n}</span></div><div class="r-blurb">${p[2]}</div></div><button class="r-btn${can ? '' : ' done'}" data-act="eat" data-id="${p[0]}" ${can ? '' : 'disabled'}>Eat</button></div>`;
+    const n = G.inv[p[0]], can = n > 0 && !full;
+    h += `<div class="recipe"><div class="r-ico">${iconHTML(p[0])}</div><div class="r-main"><div class="r-name">${p[1]} <span style="font-weight:600;color:#82694f">× ${n}</span></div><div class="r-blurb">${p[2]}</div></div><button class="r-btn" data-act="eat" data-id="${p[0]}" ${can ? '' : 'disabled'}>${full && n > 0 ? 'Full' : 'Eat'}</button></div>`;
   }
   h += '</div>';
   // furs
   h += `<div class="sec-head"><h3>Furs</h3><span class="sec-note">${countMissingWear() === 0 ? 'dressed for any weather' : countMissingWear() + ' of 5 pieces missing'}</span></div><div class="recipe-grid">`;
   for (const w of WEAR_RECIPES) {
     const built = G.wear[w.id], can = !built && canAfford(w.cost);
-    h += `<div class="recipe${built ? ' built' : ''}"><div class="r-ico">${iconHTML(w.id)}</div><div class="r-main"><div class="r-name">${w.name}</div><div class="r-cost">${built ? '<span class="cost-chip">on you</span>' : costChipsHTML(w.cost)}</div></div><button class="r-btn${built ? ' done' : ''}" data-act="craft" data-id="${w.id}" ${built || !can ? 'disabled' : ''}>${built ? 'Worn' : 'Craft'}</button></div>`;
+    h += `<div class="recipe${built ? ' built' : ''}"><div class="r-ico">${iconHTML(w.id)}</div><div class="r-main"><div class="r-name">${w.name}</div>${built ? '' : `<div class="r-cost">${costChipsHTML(w.cost)}</div>`}</div><button class="r-btn${built ? ' done' : ''}" data-act="craft" data-id="${w.id}" ${built || !can ? 'disabled' : ''}>${built ? 'Worn' : 'Craft'}</button></div>`;
   }
   h += '</div>';
   // tools
@@ -334,7 +351,7 @@ function renderCraftModal(opts) {
     const built = r.once && G.inv[r.id] > 0;
     const can = !built && canAfford(r.cost);
     const blurb = r.id === 'axe' ? 'Flaked stone bound to a stout branch' : 'A spring snare for small game';
-    h += `<div class="recipe${built ? ' built' : ''}"><div class="r-ico">${iconHTML(r.id)}</div><div class="r-main"><div class="r-name">${r.name}${r.repeat && G.inv.traps > 0 ? ` <span style="font-weight:600;color:#82694f">× ${G.inv.traps}</span>` : ''}</div><div class="r-blurb">${blurb}</div><div class="r-cost">${built ? '<span class="cost-chip">crafted</span>' : costChipsHTML(r.cost)}</div></div><button class="r-btn${built ? ' done' : ''}" data-act="craft" data-id="${r.id}" ${built || !can ? 'disabled' : ''}>${built ? 'Crafted' : 'Craft'}</button></div>`;
+    h += `<div class="recipe${built ? ' built' : ''}"><div class="r-ico">${iconHTML(r.id)}</div><div class="r-main"><div class="r-name">${r.name}${r.repeat && G.inv.traps > 0 ? ` <span style="font-weight:600;color:#82694f">× ${G.inv.traps}</span>` : ''}</div><div class="r-blurb">${blurb}</div>${built ? '' : `<div class="r-cost">${costChipsHTML(r.cost)}</div>`}</div><button class="r-btn${built ? ' done' : ''}" data-act="craft" data-id="${r.id}" ${built || !can ? 'disabled' : ''}>${built ? 'Crafted' : 'Craft'}</button></div>`;
   }
   h += '</div>';
   // cabin fittings
@@ -348,15 +365,34 @@ function renderCraftModal(opts) {
     const built = !!World.cabin[a.id];
     const can = shell && nearCabin && !built && canAfford(a.cost);
     let label = built ? 'Built' : (can ? 'Build' : (!shell ? 'Not yet' : (!nearCabin ? 'At cabin' : 'Build')));
-    h += `<div class="recipe${built ? ' built' : ''}${opts.cabin && !built ? ' flash' : ''}"><div class="r-ico">${iconHTML(a.id)}</div><div class="r-main"><div class="r-name">${a.name}</div><div class="r-blurb">${a.blurb}</div><div class="r-cost">${built ? '<span class="cost-chip">built</span>' : costChipsHTML(a.cost)}</div></div><button class="r-btn${built ? ' done' : (!can ? ' warn' : '')}" data-act="build" data-id="${a.id}" ${built || !can ? 'disabled' : ''}>${label}</button></div>`;
+    h += `<div class="recipe${built ? ' built' : ''}${opts.cabin && !built ? ' flash' : ''}"><div class="r-ico">${iconHTML(a.id)}</div><div class="r-main"><div class="r-name">${a.name}</div><div class="r-blurb">${a.blurb}</div>${built ? '' : `<div class="r-cost">${costChipsHTML(a.cost)}</div>`}</div><button class="r-btn${built ? ' done' : (!can ? ' warn' : '')}" data-act="build" data-id="${a.id}" ${built || !can ? 'disabled' : ''}>${label}</button></div>`;
   }
   h += '</div>';
   sc.innerHTML = h;
   if (opts.cabin) {
     const sec = sc.querySelector('[data-sec="cabin"]');
-    if (sec) sc.scrollTop = Math.max(0, sec.offsetTop - 14);
+    if (sec) sc.scrollTop = Math.max(0, sec.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 10);
   } else {
     sc.scrollTop = 0;
+  }
+}
+
+function shortPromptLabel(p) {
+  if (p.kind === 'site') return ({ footing: 'Lay footing', wall: 'Place log', roof: 'Place pole', menu: 'Fittings' })[p.siteAct] || 'Use';
+  switch (p.kind) {
+    case 'pickup': case 'takeCarry': return 'Take';
+    case 'harvestNode': return 'Break';
+    case 'berries': return 'Gather';
+    case 'befriend': return 'Say hello';
+    case 'pet': return 'Pet';
+    case 'chop': return p.tree && p.tree.kind === 'sapling' ? 'Cut' : 'Chop';
+    case 'cook': return 'Cook';
+    case 'rest': return 'Rest';
+    case 'collect': return 'Collect';
+    case 'packTrap': return 'Pack up';
+    case 'setTrap': return 'Set snare';
+    case 'drop': return 'Drop';
+    default: return 'Use';
   }
 }
 
@@ -369,19 +405,25 @@ function craftableCount() {
 
 function refreshUI() {
   if (!G.started) return;
-  // inventory chips
+  // inventory chips (+ carried item as the leading chip, so it can never collide with the row)
   const chipsEl = document.getElementById('chips');
   let ch = '';
-  const chipIcons = { sticks: 'stick', stones: 'stone', sharp: 'sharp', pelts: 'pelts', meat: 'meat', cooked: 'cooked', berries: 'berries', ironstone: 'iron', quartz: 'quartz', traps: 'trap', axe: 'axe' };
-  for (const k of INV_ORDER) {
-    const v = G.inv[k] || 0;
-    if (v > 0) ch += `<span class="chip">${iconHTML(chipIcons[k])}${v}</span>`;
+  const owned = INV_ORDER.filter(k => (G.inv[k] || 0) > 0);
+  if (G.carry) ch += `<span class="chip carry-chip" title="Both hands full">${iconHTML(G.carry)}${G.carry === 'log' ? 'Log' : 'Sapling'}</span>`;
+  if (TouchUI.mode === 'touch') {
+    // keep the phone HUD to one or two tidy rows; the satchel always has the full list
+    const prio = ['traps', 'axe', 'pelts', 'ironstone', 'quartz', 'sticks', 'stones', 'sharp', 'cooked', 'berries', 'meat'];
+    const sorted = owned.slice().sort((a, b) => prio.indexOf(a) - prio.indexOf(b));
+    const limit = 6;
+    for (const k of sorted.slice(0, limit)) ch += `<span class="chip">${iconHTML(k)}${G.inv[k]}</span>`;
+    if (sorted.length > limit) ch += `<span class="chip more" title="${sorted.slice(limit).map(k => G.inv[k] + ' ' + (RES_NAMES[k] || k)).join(', ')}">+${sorted.length - limit}</span>`;
+  } else {
+    for (const k of owned) ch += `<span class="chip">${iconHTML(k)}${G.inv[k]}</span>`;
   }
   if (ch !== TouchUI.lastChipSig) { chipsEl.innerHTML = ch; TouchUI.lastChipSig = ch; }
-  // carry tag
+  // legacy single carry tag stays hidden (the carry chip above replaces it)
   const ct = document.getElementById('carryTag');
-  if (G.carry) { ct.classList.remove('hidden'); ct.innerHTML = iconHTML(G.carry) + (G.carry === 'log' ? 'Carrying a log' : 'Carrying a sapling'); }
-  else ct.classList.add('hidden');
+  if (ct) ct.classList.add('hidden');
   // badges
   const eatBadge = document.getElementById('eatBadge');
   const edible = G.inv.berries + G.inv.cooked + G.inv.meat;
@@ -400,7 +442,7 @@ function refreshUI() {
     const focus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-id') : null;
     renderCraftModal();
     if (scroll) scroll.scrollTop = st;
-    if (focus) { const b = scroll.querySelector(`[data-id="${focus}"]`); if (b) b.focus(); }
+    if (focus) { const b = scroll.querySelector(`[data-id="${focus}"]`); if (b) b.focus({ preventScroll: true }); }
   }
   updateHudLive(0);
 }
@@ -435,8 +477,9 @@ function updateHudLive(dt) {
       document.getElementById('promptKey').textContent = TouchUI.mode === 'touch' ? '' : 'E';
     } else pel.classList.add('hidden');
     const act = document.getElementById('btnAct');
-    act.classList.toggle('show', !!prompt);
-    if (prompt) { document.getElementById('btnActLabel').textContent = prompt.label; act.disabled = !prompt.enabled; }
+    const showAct = !!prompt && prompt.enabled && TouchUI.mode === 'touch';
+    act.classList.toggle('show', showAct);
+    if (showAct) { document.getElementById('btnActLabel').textContent = shortPromptLabel(prompt); act.disabled = false; }
   }
   // toasts
   if (dt > 0) {

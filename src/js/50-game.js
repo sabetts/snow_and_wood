@@ -172,7 +172,6 @@ function updateSimulation(dt, realDt) {
     }
   }
   Game.shake = Math.max(0, Game.shake - realDt * 2.6);
-  if (G.invuln > 0) G.invuln = Math.max(0, G.invuln - realDt);
 }
 
 // ------------------------------- rendering ----------------------------------
@@ -284,6 +283,7 @@ function renderFrame() {
   gl.uniform1f(mp.u.uEmissiveBoost, 0.0);
   gl.uniform1f(mp.u.uShadowOn, 1.0);
   gl.uniform1f(mp.u.uShadowDynSize, R.shadowDynSize);
+  gl.uniform1f(mp.u.uShadowSize, R.shadowSize);
   gl.uniformMatrix4fv(mp.u.uShadowMat, false, Game.staticVP);
   gl.uniformMatrix4fv(mp.u.uShadowDynMat, false, Game.dynVP);
   // point lights (hearth flicker + lantern)

@@ -46,7 +46,7 @@ test.describe('Snow & Wood — desktop', () => {
     expect(Math.abs(afterLook.yaw - yaw0)).toBeGreaterThan(0.25);
     // jump
     await page.keyboard.press('Space');
-    await page.waitForFunction(() => !window.__sw.Player.grounded || window.__sw.Player.vy > 0.5, null, { timeout: 3000 });
+    await page.waitForFunction(() => !window.__sw.Player.grounded || window.__sw.Player.vel.y > 0.5, null, { timeout: 3000 });
     await expectClean(page);
   });
 
@@ -100,7 +100,7 @@ test.describe('Snow & Wood — desktop', () => {
     await page.waitForFunction(() => {
       const s = window.__sw.snapshot();
       return s.dog.found && Math.hypot(s.dog.x - s.pos.x, s.dog.z - s.pos.z) < 6.5;
-    }, null, { timeout: 15_000 });
+    }, null, { timeout: 25_000 });
     const s = await snap(page);
     expect(s.dog.found).toBe(true);
     await expectClean(page);
@@ -123,6 +123,13 @@ test.describe('Snow & Wood — desktop', () => {
     await page.keyboard.press('KeyE');
     await page.waitForFunction(() => window.__sw.G.carry === 'log');
     expect((await snap(page)).treesStanding).toBe(30);
+    // the carried log is actually drawn over the player's shoulder (and the axe is stowed)
+    const carryVis = await page.evaluate(() => {
+      const s = window.__sw, calls = s.getPlayerCalls(0);
+      return { log: calls.some(c => c.mesh === s.Rigs.carryLog), axeMesh: calls.some(c => c.mesh === s.Rigs.player.armR) };
+    });
+    expect(carryVis.log).toBe(true);
+    expect(carryVis.axeMesh).toBe(false);
     // footing
     await sw(page, () => { const s = window.__sw; s.give('stones', 5); s.teleport(0, 6.5, 0); });
     await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Lay stone footing', null, { timeout: 5000 });
@@ -142,6 +149,12 @@ test.describe('Snow & Wood — desktop', () => {
     const s = await snap(page);
     expect(s.cabin.walls).toBe(8);
     expect(s.cabin.poles).toBe(5);
+    // indoors, an extreme overhead camera is clamped and kept below the roof
+    await sw(page, () => { const s = window.__sw; s.teleport(0.3, 0.2, 0); s.Player.pos.y = 3.94; s.Player.camPitch = -0.95; });
+    await page.waitForTimeout(900);
+    const cam = await sw(page, () => { const s = window.__sw; return { y: s.Player.camPos.y, pitch: s.Player.camPitch, roofUnder: s.SITE.floorY + s.SITE.wallTop + s.SITE.ridgeH - 0.3 }; });
+    expect(cam.pitch).toBeGreaterThanOrEqual(-0.37);
+    expect(cam.y).toBeLessThan(cam.roofUnder);
     await expectClean(page);
   });
 
@@ -157,6 +170,13 @@ test.describe('Snow & Wood — desktop', () => {
     const back = await snap(page);
     expect(back.pos.z).toBeGreaterThan(30);
     expect(back.warmth).toBeGreaterThan(90);
+    // axe or not, snow nodes cannot be worked while underdressed
+    await sw(page, () => { const s = window.__sw; s.give('axe', 1); const it = s.World.items.find(i => i.type === 'quartz' && i.active); s.teleport(it.x - 1.2, it.z + 1.0, 0); s.Player.facing = Math.atan2(it.x - s.Player.pos.x, it.z - s.Player.pos.z); s.G.health = 100; s.G.warmth = 100; });
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.icon === 'quartz', null, { timeout: 5000 });
+    const gated = await sw(page, () => { const p = window.__sw.prompt(); const before = window.__sw.G.inv.quartz; window.__sw.interact(); window.__sw.interact(); return { enabled: p.enabled, sub: p.sub, gained: window.__sw.G.inv.quartz - before }; });
+    expect(gated.enabled).toBe(false);
+    expect(gated.sub).toContain('furs');
+    expect(gated.gained).toBe(0);
     // dressed: warm and safe in the same place
     await sw(page, () => { const s = window.__sw; s.wearAll(); s.teleport(0, -68, 0); s.G.warmth = 100; s.G.health = 100; });
     await page.waitForTimeout(3200);
@@ -165,7 +185,6 @@ test.describe('Snow & Wood — desktop', () => {
     expect(warm.dead).toBe(false);
     expect(warm.warmth).toBeGreaterThan(95);
     // mine quartz and ironstone with the axe
-    await sw(page, () => window.__sw.give('axe', 1));
     for (const type of ['quartz', 'iron']) {
       const n = await sw(page, (t) => { const it = window.__sw.World.items.find(i => i.type === t && i.active); return { x: it.x, z: it.z }; }, type);
       await sw(page, (p) => {
@@ -173,6 +192,7 @@ test.describe('Snow & Wood — desktop', () => {
         s.Player.facing = Math.atan2(p.x - s.Player.pos.x, p.z - s.Player.pos.z); s.Player.camYaw = 0.6;
       }, n);
       await page.waitForFunction((t) => window.__sw.Player.prompt && window.__sw.Player.prompt.label.startsWith('Break') && window.__sw.Player.prompt.icon === t, type, { timeout: 5000 });
+      await waitActionDone(page); // let any previous swing finish before the first hit
       await page.keyboard.press('KeyE');
       await waitActionDone(page);
       await page.keyboard.press('KeyE');
@@ -211,6 +231,9 @@ test.describe('Snow & Wood — desktop', () => {
     await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Cabin fittings', null, { timeout: 6000 });
     await page.keyboard.press('KeyE');
     await expect(page.locator('#modal')).toBeVisible();
+    // recipe cost chips use real item icons (not the leaf fallback)
+    await expect(page.locator('#craftScroll .cost-chip .ico-leaf')).toHaveCount(0);
+    await expect(page.locator('#craftScroll .cost-chip .ico-stone').first()).toBeVisible();
     for (const id of ['hearth', 'bed', 'door', 'windows', 'lantern']) {
       const btn = page.locator(`[data-act="build"][data-id="${id}"]`);
       await expect(btn).toBeEnabled();

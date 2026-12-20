@@ -12,7 +12,7 @@ const SITE = {
   x: 0, z: 0, y: 3.6, floorY: 3.94,
   hw: 2.6, hd: 2.1,         // wall centre-lines (half width / half depth)
   rows: 8, rowH: 0.30, logR: 0.155, doorHalf: 0.70,
-  wallTop: 8 * 0.30, ridgeH: 1.68, roofOver: 0.55
+  wallTop: 8 * 0.30, ridgeH: 1.90, roofOver: 0.55
 };
 const CABIN = SITE;
 

@@ -69,12 +69,13 @@ test.describe('Snow & Wood — mobile touch', () => {
     expect(Math.abs(yaw1 - yaw0)).toBeGreaterThan(0.18);
     // --- jump button ---
     await page.locator('#btnJump').tap();
-    await page.waitForFunction(() => !window.__sw.Player.grounded || window.__sw.Player.vy > 0.4, null, { timeout: 3000 });
+    await page.waitForFunction(() => !window.__sw.Player.grounded || window.__sw.Player.vel.y > 0.4, null, { timeout: 3000 });
     // --- contextual action button picks up a stick ---
     await sw(page, () => { window.__sw.teleport(-2.8, 36.2, 0); window.__sw.face(0); });
     await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Pick up stick', null, { timeout: 5000 });
+    await expect(page.locator('#promptLabel')).toHaveText('Pick up stick');
     await expect(page.locator('#btnAct')).toBeVisible();
-    await expect(page.locator('#btnAct')).toContainText('Pick up stick');
+    await expect(page.locator('#btnAct')).toContainText('Take');
     await page.locator('#btnAct').tap();
     await page.waitForFunction(() => window.__sw.G.inv.sticks === 1);
     // --- craft from the sheet ---

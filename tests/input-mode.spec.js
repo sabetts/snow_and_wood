@@ -41,6 +41,31 @@ test.describe('Snow & Wood — input modality', () => {
     await context.close();
   });
 
+  test('craft sheet is keyboard-operable: focus moves inside, Tab stays in the dialog, Enter crafts, Esc closes', async ({ page }) => {
+    await loadGame(page);
+    await page.locator('#startBtn').click();
+    await page.waitForFunction(() => window.__sw.G.state === 'playing');
+    await page.evaluate(() => { window.__sw.give('sticks', 3); window.__sw.refresh(); });
+    await page.keyboard.press('KeyC');
+    await expect(page.locator('#modal')).toBeVisible();
+    // focus lands on the first craftable recipe (Snare Trap)
+    await expect.poll(async () => page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-id'))).toBe('trap');
+    // Tab cycles through buttons inside the dialog instead of closing it
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#modal')).toBeVisible();
+    expect(await page.evaluate(() => !!document.activeElement.closest('#modalCard'))).toBe(true);
+    await page.evaluate(() => document.activeElement.blur && document.activeElement.blur());
+    // focus the trap craft button and activate it with the keyboard
+    await page.locator('[data-act="craft"][data-id="trap"]').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => page.evaluate(() => window.__sw.G.inv.traps)).toBe(1);
+    await expect(page.locator('#modal')).toBeVisible();
+    await page.keyboard.press('KeyC');
+    await expect(page.locator('#modal')).toBeHidden();
+    await expectClean(page);
+  });
+
   test('?touch=1 forces the touch interface on a desktop browser', async ({ page }) => {
     await loadGame(page, '?touch=1');
     expect(await page.evaluate(() => window.__sw.snapshot().mode)).toBe('touch');

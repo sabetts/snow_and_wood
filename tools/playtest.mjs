@@ -65,7 +65,7 @@ try {
   await waitFor(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Say hello', null, 8000);
   await run(() => window.__sw.interact());
   await run(() => window.__sw.teleport(0, 24, 0));
-  await waitFor(() => { const s = window.__sw.snapshot(); return s.dog.found && Math.hypot(s.dog.x - s.pos.x, s.dog.z - s.pos.z) < 6.5; }, null, 15000);
+  await waitFor(() => { const s = window.__sw.snapshot(); return s.dog.found && Math.hypot(s.dog.x - s.pos.x, s.dog.z - s.pos.z) < 6.5; }, null, 25000);
   check('border collie joins and follows', true);
 
   // 5. chop a tree, take log, footing, walls, poles

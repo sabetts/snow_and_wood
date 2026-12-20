@@ -35,7 +35,7 @@ uniform sampler2DShadow uShadowDyn;
 uniform mat4 uShadowMat;
 uniform mat4 uShadowDynMat;
 uniform vec3 uCamPos, uSunDir, uSunCol, uSkyCol, uGndCol, uFogCol;
-uniform float uFogDens, uTime, uEmissiveBoost, uShadowOn, uShadowDynSize;
+uniform float uFogDens, uTime, uEmissiveBoost, uShadowOn, uShadowDynSize, uShadowSize;
 uniform vec4 uLPos[4];
 uniform vec3 uLCol[4];
 out vec4 outColor;
@@ -86,7 +86,7 @@ void main(){
   float ndl = max(dot(N, uSunDir), 0.0);
   float sh = 1.0;
   if(uShadowOn > 0.5){
-    float s1 = shadowAt(uShadow, uShadowMat, vPos, N, ndl, 1.0 / 2048.0 * 1.35);
+    float s1 = shadowAt(uShadow, uShadowMat, vPos, N, ndl, 1.0 / uShadowSize * 1.35);
     float s2 = shadowAt(uShadowDyn, uShadowDynMat, vPos, N, ndl, 1.0 / uShadowDynSize * 1.15);
     sh = min(s1, s2);
   }

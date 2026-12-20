@@ -73,13 +73,24 @@ function collidePlayerWorld(x, z, r) {
 function pointBlockedForCamera(x, y, z) {
   if (y < terrainH(x, z) + 0.32) return true;
   for (const c of World.colliders) {
-    if (c.r < 0.3) continue;
+    if (c.r < 0.18) continue;
     const dx = x - c.x, dz = z - c.z;
-    if (dx * dx + dz * dz < (c.r + 0.22) * (c.r + 0.22)) return true;
+    if (dx * dx + dz * dz < (c.r + 0.24) * (c.r + 0.24)) return true;
   }
   const boxes = getCabinBoxes();
   for (const b of boxes) {
     if (x > b.x0 - 0.18 && x < b.x1 + 0.18 && z > b.z0 - 0.18 && z < b.z1 + 0.18 && y > b.y0 - 0.2 && y < b.y1 + 0.15) return true;
+  }
+  // the finished roof is opaque too: keep the camera underneath it when the player is inside
+  if (World.cabin && World.cabin.roof) {
+    const lx = x - SITE.x, lz = Math.abs(z - SITE.z);
+    const eaveZ = SITE.hd + SITE.roofOver;
+    if (Math.abs(lx) <= SITE.hw + 0.62 && lz <= eaveZ + 0.12) {
+      const yRidge = SITE.floorY + SITE.wallTop + SITE.ridgeH;
+      const yEave = SITE.floorY + SITE.wallTop - 0.56;
+      const roofY = yRidge - (yRidge - yEave) * Math.min(1, lz / eaveZ);
+      if (y > roofY - 0.32 && y < yRidge + 0.8) return true;
+    }
   }
   return false;
 }
@@ -108,7 +119,8 @@ function updatePlayer(dt) {
     Input.lookDX = 0; Input.lookDY = 0;
   }
   if (Input.wheel) { P.camDist = clamp(P.camDist + Input.wheel * 0.004, 3.2, 11.5); Input.wheel = 0; }
-  if (P.promptKeyPulse) P.promptKeyPulse = 0;
+  // low ceiling indoors: keep the orbit camera from diving through the floor or clipping the roof
+  if (World.cabin.footing && World.cabin.roof && insideCabinFootprint(P.pos.x, P.pos.z, 0.05)) P.camPitch = clamp(P.camPitch, -0.30, 0.32);
 
   P.actionT = Math.max(0, P.actionT - dt);
   P.landT = Math.max(0, P.landT - dt * 4.2);
@@ -141,7 +153,6 @@ function updatePlayer(dt) {
   if (P.actionT > 0) maxSpd *= 0.45;
   const accel = P.grounded ? 34 : 11;
   if (hasInput) {
-    const wx = wishX / Math.max(1, Math.hypot(wishX, wishZ)) * Math.min(1, Math.hypot(wishX, wishZ) * 1.0);
     vel.x = approach(vel.x, wishX * maxSpd, accel * dt);
     vel.z = approach(vel.z, wishZ * maxSpd, accel * dt);
   } else if (P.grounded) {
@@ -264,7 +275,7 @@ function computeInteraction() {
   for (const t of G.traps) {
     const d = Math.hypot(px - t.x, pz - t.z);
     if (t.state === 'caught' && d < 2.8) add({ prio: 10, dist: d, kind: 'collect', trap: t, label: 'Collect hare', sub: '+1 pelt, +1 meat', icon: 'trap', enabled: true });
-    else if ((t.state === 'empty' || t.state === 'armed') && d < 2.3) add({ prio: 24, dist: d, kind: 'packTrap', trap: t, label: 'Pack up snare', sub: t.state === 'armed' ? 'a hare is approaching' : 'snare', icon: 'trap', enabled: true });
+    else if ((t.state === 'empty' || t.state === 'armed') && d < 2.3) add({ prio: 24, dist: d, kind: 'packTrap', trap: t, label: 'Pack up snare', sub: trapTrackHint(t), icon: 'trap', enabled: true });
   }
 
   // --- loose items / snow nodes ---
@@ -275,7 +286,10 @@ function computeInteraction() {
     const ty = it.type;
     if (ty === 'iron' || ty === 'quartz') {
       if (G.inv.axe <= 0) continue;
-      add({ prio: 20, dist: d, kind: 'harvestNode', item: it, label: ty === 'iron' ? 'Break ironstone' : 'Break quartz', sub: it.hits > 0 ? 'cracking…' : (ty === 'iron' ? 'iron veins in the rock' : 'pale crystal'), icon: ty, enabled: true, face: true });
+      const dressed = countMissingWear() === 0;
+      let sub = it.hits > 0 ? 'cracking…' : (ty === 'iron' ? 'iron veins in the rock' : 'pale crystal');
+      if (!dressed) sub = 'too cold without full furs';
+      add({ prio: 20, dist: d, kind: 'harvestNode', item: it, label: ty === 'iron' ? 'Break ironstone' : 'Break quartz', sub, icon: ty, enabled: dressed, face: true });
     } else if (ty === 'log' || ty === 'pole') {
       if (G.carry) continue;
       add({ prio: 20, dist: d, kind: 'takeCarry', item: it, label: ty === 'log' ? 'Take log' : 'Take sapling', sub: ty === 'log' ? 'for the walls' : 'for the roof', icon: ty, enabled: true, face: true });
@@ -328,16 +342,17 @@ function computeInteraction() {
   if (dSite < 7.4 && !inCabin) {
     if (!c.footing) {
       const have = G.inv.stones >= 5;
-      add({ prio: have ? 28 : 42, dist: dSite, kind: 'site', siteAct: 'footing', label: 'Lay stone footing', sub: `${Math.min(5, G.inv.stones)}/5 stones`, icon: 'stone', enabled: have });
+      // don't let a disabled stage prompt swallow the "Drop ..." fallback while carrying
+      if (have || !G.carry) add({ prio: have ? 28 : 42, dist: dSite, kind: 'site', siteAct: 'footing', label: 'Lay stone footing', sub: `${Math.min(5, G.inv.stones)}/5 stones`, icon: 'stone', enabled: have });
     } else if (c.walls < 8) {
       if (G.carry === 'log') add({ prio: 28, dist: dSite, kind: 'site', siteAct: 'wall', label: 'Place log on wall', sub: `${c.walls}/8 logs`, icon: 'log', enabled: true, face: true });
-      else add({ prio: 42, dist: dSite, kind: 'site', siteAct: 'none', label: 'Log walls', sub: G.carry === 'pole' ? `${c.walls}/8 logs` : `${c.walls}/8 logs`, icon: 'log', enabled: false });
+      else if (!G.carry) add({ prio: 42, dist: dSite, kind: 'site', siteAct: 'none', label: 'Log walls', sub: `${c.walls}/8 logs`, icon: 'log', enabled: false });
     } else if (c.poles < 5) {
       if (G.carry === 'pole') add({ prio: 28, dist: dSite, kind: 'site', siteAct: 'roof', label: 'Place roof pole', sub: `${c.poles}/5 poles`, icon: 'pole', enabled: true, face: true });
-      else add({ prio: 42, dist: dSite, kind: 'site', siteAct: 'none', label: 'Roof frame', sub: `${c.poles}/5 poles`, icon: 'pole', enabled: false });
-    } else {
+      else if (!G.carry) add({ prio: 42, dist: dSite, kind: 'site', siteAct: 'none', label: 'Roof frame', sub: `${c.poles}/5 poles`, icon: 'pole', enabled: false });
+    } else if (!G.carry) {
       const built = countAddonsBuilt();
-      add({ prio: built >= 5 ? 42 : 28, dist: dSite, kind: 'site', siteAct: built >= 5 ? 'none' : 'menu', label: built >= 5 ? 'Cabin complete' : 'Cabin fittings', sub: `${built}/5 built`, icon: 'hearth', enabled: built < 5 });
+      if (built < 5) add({ prio: 28, dist: dSite, kind: 'site', siteAct: 'menu', label: 'Cabin fittings', sub: `${built}/5 built`, icon: 'hearth', enabled: true });
     }
   }
 
@@ -377,11 +392,12 @@ function doInteract() {
       const item = it.item; faceTo(item.x, item.z);
       item.active = false; item.respawning = false;
       G.carry = item.carry;
-      buildPlayerRig(); rebuildPickupsMesh(); AudioSys.place(); refreshUI();
+      rebuildPickupsMesh(); AudioSys.place(); refreshUI();
       toast(G.carry === 'log' ? 'Carrying a log' : 'Carrying a sapling', G.carry);
       break;
     }
     case 'harvestNode': {
+      if (P.actionT > 0) break;
       const item = it.item; faceTo(item.x, item.z);
       P.actionT = P.actionDur = 0.42;
       AudioSys.chop();
@@ -433,7 +449,7 @@ function doInteract() {
       const tx = P.pos.x + Math.sin(P.facing) * 1.0, tz = P.pos.z + Math.cos(P.facing) * 1.0;
       const item = addItem(G.carry, tx, tz, Math.random() * TAU);
       item.seed = 9100 + item.id;
-      G.carry = null; buildPlayerRig(); rebuildPickupsMesh(); AudioSys.place(); refreshUI();
+      G.carry = null; rebuildPickupsMesh(); AudioSys.place(); refreshUI();
       break;
     }
     case 'site': {
@@ -443,13 +459,13 @@ function doInteract() {
         rebuildCabinMesh(); AudioSys.build(); fxPuff(SITE.x, SITE.y + 0.3, SITE.z + 2.6, 16, [0.88, 0.84, 0.76], 2.0, 0.3, false);
         toast('Stone footing laid', 'stone'); refreshUI();
       } else if (it.siteAct === 'wall') {
-        G.carry = null; c.walls++; buildPlayerRig(); rebuildCabinMesh();
+        G.carry = null; c.walls++; rebuildCabinMesh();
         AudioSys.build(); fxPuff(SITE.x, SITE.floorY + c.walls * 0.3, SITE.z + SITE.hd, 10, [0.84, 0.76, 0.6], 1.4, 0.25, false);
         if (c.walls >= 8) toast('The walls are raised', 'log');
         refreshUI();
       } else if (it.siteAct === 'roof') {
         G.carry = null; c.poles++; if (c.poles >= 5) c.roof = true;
-        buildPlayerRig(); rebuildCabinMesh(); AudioSys.build();
+        rebuildCabinMesh(); AudioSys.build();
         fxSpark(SITE.x, SITE.floorY + 4.2, SITE.z, 8, [1.0, 0.86, 0.56], 2.0, 0.5, 0.16);
         if (c.roof) { toast('The roof is on', 'pole'); fxPuff(SITE.x, SITE.floorY + 4.9, SITE.z, 18, [0.86, 0.8, 0.68], 2.0, 0.32, false); }
         refreshUI();
