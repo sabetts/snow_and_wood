@@ -21,6 +21,19 @@ test.describe('Snow & Wood — desktop', () => {
     expect(s1.cabin.footing).toBe(false);
     expect(s1.treeCount || s1.staticTreeCount).toBeGreaterThan(150);
     expect(s1.treesStanding).toBeGreaterThan(20);
+    // starts empty-handed: no phantom axe at boot, and carrying a log before owning an axe doesn't show one either
+    const hands = await page.evaluate(() => {
+      const s = window.__sw, calls = s.getPlayerCalls(0);
+      const idle = { axe: calls.some(c => c.mesh === s.Rigs.player.armR), noAxe: calls.some(c => c.mesh === s.Rigs.player.armRNoAxe), distinct: s.Rigs.player.armRNoAxe !== s.Rigs.player.armR };
+      s.G.carry = 'log'; const carryCalls = s.getPlayerCalls(0);
+      const carrying = { axe: carryCalls.some(c => c.mesh === s.Rigs.player.armR), log: carryCalls.some(c => c.mesh === s.Rigs.carryLog) };
+      s.G.carry = null; return { idle, carrying };
+    });
+    expect(hands.idle.distinct).toBe(true);
+    expect(hands.idle.axe).toBe(false);
+    expect(hands.idle.noAxe).toBe(true);
+    expect(hands.carrying.axe).toBe(false);
+    expect(hands.carrying.log).toBe(true);
     await expectClean(page);
   });
 
@@ -184,6 +197,12 @@ test.describe('Snow & Wood — desktop', () => {
     expect(warm.coldZone).toBe(true);
     expect(warm.dead).toBe(false);
     expect(warm.warmth).toBeGreaterThan(95);
+    // cooked meat warms you even at full health
+    const warmed = await sw(page, () => { const s = window.__sw; s.G.health = 100; s.G.warmth = 40; s.give('cooked', 1); const ok = s.eat('cooked'); return { ok, warmth: s.G.warmth, health: s.G.health, left: s.G.inv.cooked }; });
+    expect(warmed.ok).toBe(true);
+    expect(warmed.warmth).toBe(100);
+    expect(warmed.left).toBe(0);
+    await sw(page, () => { const s = window.__sw; s.G.health = 100; s.G.warmth = 100; });
     // mine quartz and ironstone with the axe
     for (const type of ['quartz', 'iron']) {
       const n = await sw(page, (t) => { const it = window.__sw.World.items.find(i => i.type === t && i.active); return { x: it.x, z: it.z }; }, type);
@@ -226,11 +245,13 @@ test.describe('Snow & Wood — desktop', () => {
       const s = window.__sw;
       s.give('sticks', 20); s.give('stones', 10); s.give('pelts', 4); s.give('ironstone', 3); s.give('quartz', 5);
       s.forceCabin({ footing: true, walls: 8, poles: 5, roof: true });
-      s.teleport(0, 6.4, 0);
+      s.teleport(0, 6.4, 0); s.G.health = 90; s.give('berries', 2);
     });
     await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Cabin fittings', null, { timeout: 6000 });
     await page.keyboard.press('KeyE');
     await expect(page.locator('#modal')).toBeVisible();
+    // opened from the cabin site: focus lands on a visible Build button, never on the hidden Eat button at the top
+    await expect.poll(async () => page.evaluate(() => { const a = document.activeElement; return a ? a.getAttribute('data-act') + ':' + a.getAttribute('data-id') : ''; })).toBe('build:hearth');
     // recipe cost chips use real item icons (not the leaf fallback)
     await expect(page.locator('#craftScroll .cost-chip .ico-leaf')).toHaveCount(0);
     await expect(page.locator('#craftScroll .cost-chip .ico-stone').first()).toBeVisible();

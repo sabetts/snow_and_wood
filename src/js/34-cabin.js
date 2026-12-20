@@ -96,12 +96,22 @@ function rebuildCabinMesh() {
   const rowH = S.rowH, logR = S.logR;
   const rowY = (r) => floor + rowH * (r + 0.5);
   const builtWalls = Math.min(8, c.walls);
+  // clay chinking tucked into the V-grooves between log courses (seals the walls against grazing light/gaps)
+  const chinkCol = [0.72, 0.61, 0.46];
+  const chinkY = (r) => rowY(r) + rowH * 0.5;
+  const chinkX = (pz, r, x0, x1) => mb.box((x0 + x1) / 2, chinkY(r), pz, x1 - x0, 0.16, 0.13, TILE.DIRT, chinkCol, { uvScale: 1.3 });
+  const chinkZ = (px, r) => mb.box(px, chinkY(r), 0, 0.13, 0.16, hd * 2 + 0.52, TILE.DIRT, chinkCol, { uvScale: 1.3 });
   for (let n = 0; n < builtWalls; n++) {
     const [side, tier] = WALL_ORDER[n];
     const rows = tier === 0 ? [0, 1, 2, 3] : [4, 5, 6, 7];
     const colFor = (k) => tint((k % 2) ? woodA : woodB, 0.94 + 0.12 * hashN(n, k, 2, 5));
     if (side === 'front' || side === 'back') {
       const pz = side === 'front' ? hd : -hd;
+      // close the seam between the lower and upper tiers once the upper tier arrives
+      if (tier === 1) {
+        if (side === 'front') { chinkX(pz, 3, -hw - 0.24, -S.doorHalf); chinkX(pz, 3, S.doorHalf, hw + 0.24); }
+        else chinkX(pz, 3, -hw - 0.24, hw + 0.24);
+      }
       for (const r of rows) {
         const y = rowY(r);
         const isLintel = tier === 1 && r === 7;
@@ -110,15 +120,19 @@ function rebuildCabinMesh() {
           const xR0 = S.doorHalf, xR1 = hw + 0.26;
           addRoundLog(mb, [xL0, y, pz], [xL1, y, pz], logR, TILE.BARK, colFor(r), capCol);
           addRoundLog(mb, [xR0, y, pz], [xR1, y, pz], logR, TILE.BARK, colFor(r + 3), capCol);
+          chinkX(pz, r, xL0 + 0.02, xL1); chinkX(pz, r, xR0, xR1 - 0.02);
         } else {
           addRoundLog(mb, [-hw - 0.26, y, pz], [hw + 0.26, y, pz], logR, TILE.BARK, colFor(r), capCol);
+          chinkX(pz, r, -hw - 0.24, hw + 0.24);
         }
       }
     } else if (side === 'left' || side === 'right') {
       const px = side === 'left' ? -hw : hw;
+      if (tier === 1) chinkZ(px, 3);
       for (const r of rows) {
         const y = rowY(r) + (n % 2 ? 0.015 : 0);
         addRoundLog(mb, [px, y, -hd - 0.26], [px, y, hd + 0.26], logR, TILE.BARK, colFor(r + 1), capCol);
+        chinkZ(px, r);
       }
     }
   }
@@ -149,12 +163,13 @@ function rebuildCabinMesh() {
     mb.push(m4mul(m4translate(0, cy, -dz / 2), m4rotX(-ang)));
     mb.box(0, 0, 0, wRoof, 0.17, slope + 0.14, TILE.SHINGLE, tint(roofCol, 0.93), { uvScale: 2.2 });
     mb.pop();
-    // ridge cap: sits inside the shingle width so its ends don't poke out as pale nubs
-    addRoundLog(mb, [-hw - 0.46, yRidge + 0.26, 0], [hw + 0.46, yRidge + 0.26, 0], 0.11, TILE.BARK, [0.8, 0.66, 0.5], [1.04, 0.8, 0.52], 7);
-    // gable end triangles overlap the roof underside and wall plate, sealing the interior
+    // ridge cap: sits inside the shingle width with wood-toned ends so no pale nub pokes out
+    addRoundLog(mb, [-hw - 0.46, yRidge + 0.26, 0], [hw + 0.46, yRidge + 0.26, 0], 0.11, TILE.BARK, [0.8, 0.66, 0.5], [0.86, 0.7, 0.5], 7);
+    // inner wall plates under both gables + gable triangles dropped into the top logs: seals the side-wall seams
     for (const sx of [-1, 1]) {
+      mb.box(sx * (hw - 0.13), wallTopY - 0.01, 0, 0.2, 0.26, hd * 2 + 0.06, TILE.WOOD, [0.86, 0.7, 0.52], { uvScale: 1.7 });
       const gx = sx * (hw + 0.05);
-      mb.tri([gx, wallTopY + 0.02, hd + 0.16], [gx, yRidge + 0.14, 0], [gx, wallTopY + 0.02, -(hd + 0.16)], [0.88, 0.72, 0.54], TILE.WOOD, { doubleSided: true, uvScale: 1.9 });
+      mb.tri([gx, wallTopY - 0.14, hd + 0.2], [gx, yRidge + 0.14, 0], [gx, wallTopY - 0.14, -(hd + 0.2)], [0.88, 0.72, 0.54], TILE.WOOD, { doubleSided: true, uvScale: 1.9 });
       // little round attic vent
       const vy = wallTopY + 0.72;
       mb.sphere(gx + sx * 0.06, vy, 0, 0.05, 0.24, 0.24, 8, 5, TILE.FLINT, [0.22, 0.19, 0.17], { uvScale: 0.7 });

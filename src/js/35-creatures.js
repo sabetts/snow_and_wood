@@ -104,7 +104,7 @@ function buildPlayerRig() {
   });
   P.armL = buildArm(-1, false);
   P.armR = buildArm(1, true);
-  P.armRNoAxe = G.inv.axe > 0 ? buildArm(1, false) : P.armR;
+  P.armRNoAxe = buildArm(1, false);
   // ---- legs ----
   const buildLeg = () => buildPart(mb => {
     if (wear.pants) {
@@ -195,10 +195,12 @@ function buildDogRig() {
     mb.sphere(0, -0.255, -0.37, 0.048, 0.05, 0.06, 6, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
   });
   const buildDogLeg = () => buildPart(mb => {
-    // black upper leg, white sock and paw
-    _limb(mb, 0.19, 0.05, 0.064, TILE.FUR, C_BLACK);
-    _limb(mb, 0.18, 0.052, 0.055, TILE.FUR, C_WHITE);
-    mb.sphere(0, -0.345, 0.03, 0.068, 0.06, 0.085, 7, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
+    // one continuous leg: black upper, white sock continuing from its end, paw attached at the bottom
+    _limb(mb, 0.2, 0.052, 0.064, TILE.FUR, C_BLACK);
+    mb.push(m4translate(0, -0.195, 0));
+    _limb(mb, 0.16, 0.056, 0.055, TILE.FUR, C_WHITE);
+    mb.pop();
+    mb.sphere(0, -0.335, 0.028, 0.066, 0.058, 0.086, 7, 4, TILE.FUR, C_WHITE, { uvScale: 0.7 });
   });
   D.leg = buildDogLeg();
 }

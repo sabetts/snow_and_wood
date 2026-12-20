@@ -148,7 +148,7 @@ Query flags: `?debug=1` (overlay + keys), `?touch=1` (force touch UI), `?touch=0
 - `give(key, n)`, `setWear(flags)`, `wearAll()`, `craft(id)`, `buildAddon(id)`, `eat(kind)`
 - `openCraft(opts)`, `closeCraft()`, `forceCabin(state)`, `finishNow()`
 - `timeScale(n)`, `freezeBear(on)`, `setInvincible(on)`
-- Raw references: `G`, `World`, `Player`, `Game`, `R`, `FX`, `AudioSys`, `TouchUI`, `Input`, `SITE`, `SPAWN`, `POND`, `CAMP`, `SNOWLINE`, plus helpers `H`, `snowAmountAt`, `terrainSlope`, `canSetTrapAt`, `pathDistance`, `groundY`.
+- Raw references: `G`, `World`, `Player`, `Game`, `R`, `FX`, `AudioSys`, `TouchUI`, `Input`, `SITE`, `SPAWN`, `POND`, `CAMP`, `SNOWLINE`, `Rigs`, plus helpers `H`, `snowAmountAt`, `terrainSlope`, `canSetTrapAt`, `pathDistance`, `groundY`, `getPlayerCalls`, `getCabinBoxes`, `trapTrackHint`.
 
 ### CLI tools
 

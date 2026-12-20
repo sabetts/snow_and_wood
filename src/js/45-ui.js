@@ -78,8 +78,10 @@ function setInputMode(mode) {
     const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = '';
   }
   TouchUI.lookId = null; Input.dragging = false;
+  TouchUI.lastChipSig = null; TouchUI.promptSig = '';
   renderIntroControls();
   if (R.gl) resizeRenderer(mode === 'touch');
+  if (G.started) refreshUI();
 }
 
 function setupUI() {
@@ -301,8 +303,13 @@ function openModal(kind, opts) {
   clearInputs();
   const el = document.getElementById('modal');
   el.classList.remove('hidden');
-  renderCraftModal(opts || {});
-  const first = el.querySelector('[data-act]:not(:disabled)') || el.querySelector('#modalClose');
+  const o = opts || {};
+  renderCraftModal(o);
+  // when opened from the cabin site, put keyboard focus on the first buildable fitting, not a hidden top-row item
+  let first = null;
+  if (o.cabin) first = el.querySelector('[data-act="build"]:not(:disabled)');
+  if (!first) first = el.querySelector('#craftScroll [data-act]:not(:disabled)');
+  if (!first) first = el.querySelector('#modalClose');
   if (first) first.focus({ preventScroll: true });
 }
 function closeModal() {
@@ -329,13 +336,15 @@ function renderCraftModal(opts) {
   const sc = document.getElementById('craftScroll');
   const nearCabin = distToSite(Player.pos.x, Player.pos.z) <= 10.5;
   let h = '';
+  // full satchel summary (also exposes every count that the compact touch HUD caps behind "+N")
+  const sat = INV_ORDER.filter(k => (G.inv[k] || 0) > 0).map(k => `<span class="sat-chip">${iconHTML(k)}${G.inv[k]}</span>`).join('');
+  h += `<div class="satchel-row"><span class="sat-label">Satchel</span>${sat || '<span class="sat-empty">empty</span>'}</div>`;
   // provisions
   h += `<div class="sec-head"><h3>Provisions</h3><span class="sec-note">${Math.round(G.health)} / 100 vitality</span></div><div class="recipe-grid provisions">`;
   const provs = [['berries', 'Berries', '+18 vitality'], ['meat', 'Raw Meat', '+10 · cook it at a hearth'], ['cooked', 'Cooked Meat', '+55 · warms you through']];
-  const full = G.health >= 99.5;
   for (const p of provs) {
-    const n = G.inv[p[0]], can = n > 0 && !full;
-    h += `<div class="recipe"><div class="r-ico">${iconHTML(p[0])}</div><div class="r-main"><div class="r-name">${p[1]} <span style="font-weight:600;color:#82694f">× ${n}</span></div><div class="r-blurb">${p[2]}</div></div><button class="r-btn" data-act="eat" data-id="${p[0]}" ${can ? '' : 'disabled'}>${full && n > 0 ? 'Full' : 'Eat'}</button></div>`;
+    const n = G.inv[p[0]], can = canEatFood(p[0]);
+    h += `<div class="recipe"><div class="r-ico">${iconHTML(p[0])}</div><div class="r-main"><div class="r-name">${p[1]} <span style="font-weight:600;color:#82694f">× ${n}</span></div><div class="r-blurb">${p[2]}</div></div><button class="r-btn" data-act="eat" data-id="${p[0]}" ${can ? '' : 'disabled'}>${!can && n > 0 ? 'Full' : 'Eat'}</button></div>`;
   }
   h += '</div>';
   // furs
@@ -421,12 +430,10 @@ function refreshUI() {
     for (const k of owned) ch += `<span class="chip">${iconHTML(k)}${G.inv[k]}</span>`;
   }
   if (ch !== TouchUI.lastChipSig) { chipsEl.innerHTML = ch; TouchUI.lastChipSig = ch; }
-  // legacy single carry tag stays hidden (the carry chip above replaces it)
-  const ct = document.getElementById('carryTag');
-  if (ct) ct.classList.add('hidden');
   // badges
   const eatBadge = document.getElementById('eatBadge');
-  const edible = G.inv.berries + G.inv.cooked + G.inv.meat;
+  // only count food that would actually do something right now (no badge when full and warm)
+  const edible = G.health < 99.5 ? (G.inv.berries + G.inv.cooked + G.inv.meat) : (G.warmth < 99.5 ? G.inv.cooked : 0);
   if (eatBadge) { eatBadge.textContent = edible; eatBadge.classList.toggle('hidden', edible <= 0); }
   const craftable = craftableCount();
   let badge = document.getElementById('craftBadge');
@@ -435,14 +442,30 @@ function refreshUI() {
     if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; badge.id = 'craftBadge'; btnCraft.appendChild(badge); }
     badge.textContent = craftable; badge.classList.remove('hidden');
   } else if (badge) badge.classList.add('hidden');
-  // modal refresh if open
+  // modal refresh if open: keep scroll position and move focus sensibly if the activated button just became disabled
   if (G.modal === 'craft' && document.getElementById('modal')) {
-    const scroll = document.getElementById('craftScroll');
+    const modalEl = document.getElementById('modal'), scroll = document.getElementById('craftScroll');
     const st = scroll ? scroll.scrollTop : 0;
-    const focus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-id') : null;
+    const active = document.activeElement;
+    const prev = [...modalEl.querySelectorAll('[data-act], #modalClose')];
+    const activeIdx = prev.indexOf(active);
+    const focusAct = active && active.getAttribute ? active.getAttribute('data-act') : null;
+    const focusId = active && active.getAttribute ? active.getAttribute('data-id') : null;
     renderCraftModal();
     if (scroll) scroll.scrollTop = st;
-    if (focus) { const b = scroll.querySelector(`[data-id="${focus}"]`); if (b) b.focus({ preventScroll: true }); }
+    if (activeIdx >= 0) {
+      let target = (focusAct && focusId) ? modalEl.querySelector(`[data-act="${focusAct}"][data-id="${focusId}"]`) : null;
+      if (!target || target.disabled) {
+        target = null;
+        const now = [...modalEl.querySelectorAll('[data-act], #modalClose')];
+        for (let i = activeIdx + 1; i < now.length; i++) {
+          const b = now[i];
+          if (b.id === 'modalClose' || !b.disabled) { target = b; break; }
+        }
+        if (!target) target = modalEl.querySelector('#craftScroll [data-act]:not(:disabled)') || modalEl.querySelector('#modalClose');
+      }
+      if (target) target.focus({ preventScroll: true });
+    }
   }
   updateHudLive(0);
 }

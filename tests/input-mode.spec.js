@@ -19,12 +19,17 @@ test.describe('Snow & Wood — input modality', () => {
     await expect(page.locator('#introControls')).toContainText('stick');
     await page.evaluate(() => window.__sw.start());
     await expect(page.locator('#joy')).toBeVisible();
-    // trusted keyboard input -> desktop UI again
+    // touch HUD caps a large inventory into compact chips + a "+N" overflow chip
+    await page.evaluate(() => { const s = window.__sw; for (const k of ['sticks', 'stones', 'sharp', 'pelts', 'meat', 'cooked', 'berries', 'ironstone', 'quartz', 'traps']) s.give(k, 1); s.refresh(); });
+    await expect(page.locator('#chips .chip.more')).toHaveCount(1);
+    // trusted keyboard input -> desktop UI again, chips re-render immediately without overflow capping
     await page.keyboard.press('KeyA');
     await expect(page.locator('body')).not.toHaveClass(/touch/);
     expect(await page.evaluate(() => window.__sw.snapshot().mode)).toBe('desktop');
     await expect(page.locator('#introControls')).toContainText('W A S D');
     await expect(page.locator('#touchUI')).toBeHidden();
+    await expect(page.locator('#chips .chip.more')).toHaveCount(0);
+    await expect(page.locator('#chips .chip')).toHaveCount(10);
     await expectClean(page);
   });
 

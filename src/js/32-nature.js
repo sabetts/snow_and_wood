@@ -254,8 +254,8 @@ function addWarrenBody(mb, w, idx) {
   const holes = [[-0.68, 0.72, 1.0], [0.58, 0.56, 0.86], [0.0, 0.96, 1.08]];
   for (let i = 0; i < holes.length; i++) {
     const hx = holes[i][0], hz = holes[i][1], sc = holes[i][2];
-    mb.blob(w.x + hx, y + 0.16, w.z + hz - 0.08, 0.42 * sc, 0.3 * sc, 0.32 * sc, S + 20 + i * 4.3, TILE.DIRT, tint(dirtA, 0.9), { jitter: 0.24, uvScale: 1.2 });
-    mb.sphere(w.x + hx, y + 0.13, w.z + hz + 0.03, 0.23 * sc, 0.19 * sc, 0.15 * sc, 8, 5, TILE.FLINT, [0.1, 0.075, 0.06], { uvScale: 0.7 });
+    mb.blob(w.x + hx, y + 0.16, w.z + hz - 0.1, 0.44 * sc, 0.31 * sc, 0.32 * sc, S + 20 + i * 4.3, TILE.DIRT, tint(dirtA, 0.9), { jitter: 0.24, uvScale: 1.2 });
+    mb.sphere(w.x + hx, y + 0.16, w.z + hz + 0.09, 0.27 * sc, 0.215 * sc, 0.17 * sc, 8, 5, TILE.FLINT, [0.075, 0.055, 0.045], { uvScale: 0.7 });
   }
   // roots, pebbles and a scatter of tufts and flowers around the base
   const rng = makeRng(600 + idx * 17);
