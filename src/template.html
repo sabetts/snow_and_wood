@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b2a33">
+<title>Snow &amp; Wood</title>
+<style>/*__STYLE__*/</style>
+</head>
+<body class="intro-mode">
+<canvas id="scene" aria-label="Snow & Wood game world"></canvas>
+<div id="vignette"></div>
+<div id="frost"></div>
+<div id="hurt"></div>
+<div id="fade"></div>
+
+<div id="hud" class="hidden" aria-hidden="true">
+  <div id="vitals">
+    <div class="vital hp"><svg class="ico ico-heart" viewBox="0 0 24 24"><path d="M12 20.5C6.4 16.6 3 13.4 3 9.4 3 6.6 5.1 4.7 7.6 4.7c1.7 0 3.3.9 4.4 2.5 1.1-1.6 2.7-2.5 4.4-2.5C18.9 4.7 21 6.6 21 9.4c0 4-3.4 7.2-9 11.1z" fill="#e0574b"/></svg><div class="bar"><div id="hpFill"></div></div></div>
+    <div class="vital cold" id="warmthWrap"><svg class="ico ico-snow" viewBox="0 0 24 24"><g stroke="#9fd0ee" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17"/><path d="M9.5 4.2L12 6l2.5-1.8M9.5 19.8L12 18l2.5 1.8"/></g></svg><div class="bar"><div id="warmthFill"></div></div></div>
+    <div id="carryTag" class="hidden"></div>
+  </div>
+  <div id="chips"></div>
+  <div id="topBtns">
+    <button id="btnCraft" class="round" type="button" aria-label="Open satchel and crafting" title="Craft (C)"></button>
+    <button id="btnEat" class="round" type="button" aria-label="Eat something" title="Eat (F)"></button>
+    <button id="btnMute" class="round" type="button" aria-label="Toggle sound" title="Sound (M)"></button>
+  </div>
+  <div id="prompt" class="hidden"><button id="promptBtn" type="button"><span id="promptKey">E</span><span class="prompt-copy"><span id="promptLabel"></span><span id="promptSub"></span></span></button></div>
+  <div id="toasts"></div>
+  <div id="touchUI">
+    <div id="joy" aria-hidden="true"><div id="joyKnob"></div></div>
+    <button id="btnJump" type="button" aria-label="Jump"><svg class="ico" viewBox="0 0 24 24"><path d="M12 4l7 8h-4.4v7H9.4v-7H5z" fill="currentColor"/></svg></button>
+    <button id="btnAct" type="button" aria-label="Interact"><span id="btnActLabel"></span></button>
+  </div>
+</div>
+
+<div id="intro">
+  <div class="intro-inner">
+    <svg class="crest" viewBox="0 0 120 60" aria-hidden="true">
+      <path d="M4 52L28 18l12 16L52 8l22 30 10-12 18 26z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M49 40l3-8 3 8zM67 38l3-7 3 7z" fill="currentColor"/>
+      <path d="M60 52v-9l7-5 7 5v9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M14 52h92" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+    </svg>
+    <div class="pretitle">a cabin at the edge of the wild</div>
+    <h1>Snow <span>&amp;</span> Wood</h1>
+    <div class="sub" id="introSub">You have nothing but your hands. The woods have everything else.</div>
+    <button id="startBtn" type="button">Step into the woods</button>
+    <div class="controls" id="introControls"></div>
+  </div>
+  <div class="intro-foot">sound on &middot; headphones welcome</div>
+</div>
+
+<div id="modal" class="hidden" role="dialog" aria-modal="true" aria-label="Crafting">
+  <div id="modalCard">
+    <div class="card-head"><div><div class="card-kicker">satchel</div><h2>Craft</h2></div><button id="modalClose" class="x" type="button" aria-label="Close">×</button></div>
+    <div id="craftScroll"></div>
+  </div>
+</div>
+
+<div id="ending" class="hidden" role="dialog" aria-modal="true" aria-label="Cabin complete">
+  <div class="end-inner">
+    <div class="pretitle">the chimney smokes</div>
+    <h1>Home in the <span>Snow &amp; Wood</span></h1>
+    <div class="sub">The wind can howl all it likes tonight.</div>
+    <div id="endStats"></div>
+    <button id="endBtn" type="button">Keep wandering</button>
+  </div>
+</div>
+
+<div id="debug" class="hidden"></div>
+<div id="fatal"></div>
+<script>
+/*__SCRIPT__*/
+</script>
+</body>
+</html>

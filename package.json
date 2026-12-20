@@ -1,0 +1,19 @@
+{
+  "name": "snow-and-wood",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Snow & Wood — build a cabin in the wild",
+  "scripts": {
+    "build": "node build.mjs",
+    "pretest": "node build.mjs",
+    "test": "playwright test",
+    "test:desktop": "playwright test tests/desktop.spec.js",
+    "test:mobile": "playwright test tests/mobile.spec.js tests/input-mode.spec.js",
+    "play": "node tools/debug-server.mjs",
+    "shots": "node tools/screenshots.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

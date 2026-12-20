@@ -1,0 +1,232 @@
+import { test, expect } from '@playwright/test';
+import { loadGame, expectClean, start, sw, snap, waitActionDone } from './helpers.js';
+
+test.describe('Snow & Wood — desktop', () => {
+  test('boots cleanly, shows the title, and starts into the world', async ({ page }) => {
+    await loadGame(page);
+    await expect(page.locator('#intro')).toBeVisible();
+    await expect(page.locator('#intro h1')).toContainText('Snow');
+    await expect(page.locator('#introControls')).toContainText('move');
+    await expect(page.locator('#introControls')).toContainText('craft');
+    await expect(page.locator('#hud')).toBeHidden();
+    const s0 = await snap(page);
+    expect(s0.state).toBe('intro');
+    expect(s0.inv.sticks).toBe(0);
+    expect(Object.values(s0.wear).every(v => v === false)).toBe(true);
+    await start(page);
+    await expect(page.locator('#intro')).toBeHidden();
+    await expect(page.locator('#hud')).toBeVisible();
+    const s1 = await snap(page);
+    expect(s1.started).toBe(true);
+    expect(s1.cabin.footing).toBe(false);
+    expect(s1.treeCount || s1.staticTreeCount).toBeGreaterThan(150);
+    expect(s1.treesStanding).toBeGreaterThan(20);
+    await expectClean(page);
+  });
+
+  test('WASD moves relative to the camera, mouse drag orbits, space jumps', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    await page.waitForTimeout(400);
+    const before = await snap(page);
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('KeyW');
+    const afterW = await snap(page);
+    expect(afterW.pos.z).toBeLessThan(before.pos.z - 0.35);
+    // orbit with a mouse drag
+    const yaw0 = afterW.yaw;
+    const box = await page.locator('#scene').boundingBox();
+    await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.55 + 160, box.y + box.height * 0.5 + 20, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    const afterLook = await snap(page);
+    expect(Math.abs(afterLook.yaw - yaw0)).toBeGreaterThan(0.25);
+    // jump
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => !window.__sw.Player.grounded || window.__sw.Player.vy > 0.5, null, { timeout: 3000 });
+    await expectClean(page);
+  });
+
+  test('gathers a stick, crafts and sets a snare, catches a hare, and collects pelt + meat', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    await sw(page, () => window.__sw.teleport(-2.8, 36.2, 0));
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Pick up stick', null, { timeout: 5000 });
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sw.G.inv.sticks === 1);
+    await sw(page, () => { window.__sw.give('sticks', 2); window.__sw.refresh(); });
+    await page.keyboard.press('KeyC');
+    await expect(page.locator('#modal')).toBeVisible();
+    await page.locator('[data-act="craft"][data-id="trap"]').click();
+    await expect.poll(async () => (await snap(page)).inv.traps).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#modal')).toBeHidden();
+    // stand in the meadow by the western warren and face it
+    await sw(page, () => {
+      const s = window.__sw;
+      s.teleport(-10.5, 28.5, 0);
+      s.Player.facing = Math.atan2(-14 + 10.5, 33 - 28.5);
+      s.Player.camYaw = 0.6;
+    });
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Set snare', null, { timeout: 5000 });
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sw.snapshot().traps.length === 1, null, { timeout: 5000 });
+    await sw(page, () => window.__sw.timeScale(3));
+    await page.waitForFunction(() => window.__sw.snapshot().traps.some(t => t.state === 'caught'), null, { timeout: 40_000 });
+    await sw(page, () => window.__sw.timeScale(1));
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Collect hare', null, { timeout: 8000 });
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sw.G.inv.pelts === 1);
+    const s = await snap(page);
+    expect(s.inv.meat).toBe(1);
+    expect(s.inv.traps).toBe(1); // the snare is picked back up
+    expect(s.stats.hares).toBe(1);
+    expect(s.traps.length).toBe(0);
+    await expect(page.locator('#chips')).toContainText('1');
+    await expectClean(page);
+  });
+
+  test('finds the border collie at the old camp and it follows as a companion', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    await sw(page, () => window.__sw.teleport(-21.8, 25.8, -1.3));
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Say hello', null, { timeout: 5000 });
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sw.G.dog.found === true);
+    await sw(page, () => window.__sw.teleport(0, 22, 0));
+    await page.waitForFunction(() => {
+      const s = window.__sw.snapshot();
+      return s.dog.found && Math.hypot(s.dog.x - s.pos.x, s.dog.z - s.pos.z) < 6.5;
+    }, null, { timeout: 15_000 });
+    const s = await snap(page);
+    expect(s.dog.found).toBe(true);
+    await expectClean(page);
+  });
+
+  test('crafts an axe, fells a tree, carries one log, lays the footing, raises walls and roof', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    await sw(page, () => { const s = window.__sw; s.give('sharp', 1); s.give('sticks', 8); s.craft('axe'); s.teleport(-11, 17, 0); s.Player.facing = Math.PI; });
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Chop tree', null, { timeout: 5000 });
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('KeyE');
+      await page.waitForFunction((n) => window.__sw.World.trees[0].hits === n, i + 1, { timeout: 6000 });
+      await waitActionDone(page);
+    }
+    await page.waitForFunction(() => window.__sw.World.items.some(i => i.type === 'log' && i.active), null, { timeout: 12000 });
+    const log = await sw(page, () => { const it = window.__sw.World.items.find(i => i.type === 'log' && i.active); return { x: it.x, z: it.z }; });
+    await sw(page, (p) => window.__sw.teleport(p.x - 0.9, p.z + 0.9, 0), log);
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Take log', null, { timeout: 5000 });
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sw.G.carry === 'log');
+    expect((await snap(page)).treesStanding).toBe(30);
+    // footing
+    await sw(page, () => { const s = window.__sw; s.give('stones', 5); s.teleport(0, 6.5, 0); });
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Lay stone footing', null, { timeout: 5000 });
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sw.World.cabin.footing === true);
+    expect((await snap(page)).inv.stones).toBe(0);
+    // first wall log via real prompt
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Place log on wall', null, { timeout: 5000 });
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sw.World.cabin.walls === 1);
+    expect((await snap(page)).carry).toBe(null);
+    // remaining logs / poles through the same placement logic (inventory staging shortcut)
+    for (let i = 0; i < 7; i++) await sw(page, () => { const s = window.__sw; s.G.carry = 'log'; s.Player.pos.x = 0; s.Player.pos.z = 6.5; s.interact(); });
+    await page.waitForFunction(() => window.__sw.World.cabin.walls === 8);
+    for (let i = 0; i < 5; i++) await sw(page, () => { const s = window.__sw; s.G.carry = 'pole'; s.Player.pos.x = 0; s.Player.pos.z = 6.5; s.interact(); });
+    await page.waitForFunction(() => window.__sw.World.cabin.roof === true);
+    const s = await snap(page);
+    expect(s.cabin.walls).toBe(8);
+    expect(s.cabin.poles).toBe(5);
+    await expectClean(page);
+  });
+
+  test('the high snow country is lethal without furs, safe in them, and yields quartz + ironstone', async ({ page }) => {
+    test.setTimeout(150_000);
+    await loadGame(page);
+    await start(page);
+    // naked in the snow: cold drains fast, then health, then respawn
+    await sw(page, () => { const s = window.__sw; s.teleport(0, -68, 0); s.G.warmth = 100; s.G.health = 100; });
+    await page.waitForFunction(() => window.__sw.G.coldZone && window.__sw.G.warmth < 90, null, { timeout: 10_000 });
+    await page.waitForFunction(() => window.__sw.snapshot().stats.deaths === 1, null, { timeout: 60_000 });
+    await page.waitForFunction(() => { const s = window.__sw.snapshot(); return !s.dead && s.pos.z > 30 && s.health > 90; }, null, { timeout: 60_000 });
+    const back = await snap(page);
+    expect(back.pos.z).toBeGreaterThan(30);
+    expect(back.warmth).toBeGreaterThan(90);
+    // dressed: warm and safe in the same place
+    await sw(page, () => { const s = window.__sw; s.wearAll(); s.teleport(0, -68, 0); s.G.warmth = 100; s.G.health = 100; });
+    await page.waitForTimeout(3200);
+    const warm = await snap(page);
+    expect(warm.coldZone).toBe(true);
+    expect(warm.dead).toBe(false);
+    expect(warm.warmth).toBeGreaterThan(95);
+    // mine quartz and ironstone with the axe
+    await sw(page, () => window.__sw.give('axe', 1));
+    for (const type of ['quartz', 'iron']) {
+      const n = await sw(page, (t) => { const it = window.__sw.World.items.find(i => i.type === t && i.active); return { x: it.x, z: it.z }; }, type);
+      await sw(page, (p) => {
+        const s = window.__sw; s.teleport(p.x - 1.2, p.z + 1.0, 0);
+        s.Player.facing = Math.atan2(p.x - s.Player.pos.x, p.z - s.Player.pos.z); s.Player.camYaw = 0.6;
+      }, n);
+      await page.waitForFunction((t) => window.__sw.Player.prompt && window.__sw.Player.prompt.label.startsWith('Break') && window.__sw.Player.prompt.icon === t, type, { timeout: 5000 });
+      await page.keyboard.press('KeyE');
+      await waitActionDone(page);
+      await page.keyboard.press('KeyE');
+      await page.waitForFunction((cnt) => window.__sw.G.inv[cnt] >= 2, type === 'quartz' ? 'quartz' : 'ironstone', { timeout: 6000 });
+    }
+    const s = await snap(page);
+    expect(s.inv.quartz).toBeGreaterThanOrEqual(2);
+    expect(s.inv.ironstone).toBeGreaterThanOrEqual(2);
+    await expectClean(page);
+  });
+
+  test('the bear chases and mauls when approached too closely', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    await sw(page, () => {
+      const s = window.__sw; const b = s.G.bear;
+      s.teleport(b.x + 5.2, b.z + 2.2, 0); s.face(2.2);
+    });
+    await page.waitForFunction(() => window.__sw.G.bear.state === 'chase', null, { timeout: 15_000 });
+    await page.waitForFunction(() => window.__sw.G.health < 100, null, { timeout: 45_000 });
+    const s = await snap(page);
+    expect(s.health).toBeLessThanOrEqual(75);
+    expect(['chase', 'return']).toContain(s.bear.state);
+    await expectClean(page);
+  });
+
+  test('builds all five cabin fittings and reaches the ending, then keeps wandering', async ({ page }) => {
+    await loadGame(page);
+    await start(page);
+    await sw(page, () => {
+      const s = window.__sw;
+      s.give('sticks', 20); s.give('stones', 10); s.give('pelts', 4); s.give('ironstone', 3); s.give('quartz', 5);
+      s.forceCabin({ footing: true, walls: 8, poles: 5, roof: true });
+      s.teleport(0, 6.4, 0);
+    });
+    await page.waitForFunction(() => window.__sw.Player.prompt && window.__sw.Player.prompt.label === 'Cabin fittings', null, { timeout: 6000 });
+    await page.keyboard.press('KeyE');
+    await expect(page.locator('#modal')).toBeVisible();
+    for (const id of ['hearth', 'bed', 'door', 'windows', 'lantern']) {
+      const btn = page.locator(`[data-act="build"][data-id="${id}"]`);
+      await expect(btn).toBeEnabled();
+      await btn.click();
+      await expect.poll(async () => (await snap(page)).cabin[id]).toBe(true);
+    }
+    await page.waitForFunction(() => window.__sw.G.modal === 'ending' || window.__sw.G.ended, null, { timeout: 20_000 });
+    await expect(page.locator('#ending')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#endStats')).toContainText('trees felled');
+    await page.locator('#endBtn').click();
+    await expect(page.locator('#ending')).toBeHidden();
+    const s = await snap(page);
+    expect(s.modal).toBe(null);
+    expect(s.ended).toBe(true);
+    expect(s.state).toBe('playing');
+    for (const k of ['hearth', 'bed', 'door', 'windows', 'lantern']) expect(s.cabin[k]).toBe(true);
+    await expectClean(page);
+  });
+});
