@@ -43,8 +43,16 @@ function iconHTML(name, extraClass) {
 const TouchUI = {
   mode: 'desktop', joyId: null, lookId: null, lookLastX: 0, lookLastY: 0,
   joyX: 0, joyY: 0, joyLen: 0, keys: {}, runLatch: false, fwdTapAt: 0, debug: false, debugTimer: 0, started: false, forced: false,
+  locked: false, lockUsed: false, lockSkip: false,
   promptSig: '', lastChipSig: ''
 };
+
+// Desktop pointer lock: click the world to capture the mouse, move to look, Esc releases.
+function releasePointerLook() {
+  if (document.pointerLockElement) {
+    try { document.exitPointerLock(); } catch (e) { }
+  }
+}
 
 function detectTouch() {
   const q = new URLSearchParams(location.search);
@@ -65,7 +73,7 @@ function renderIntroControls() {
     const sub = document.getElementById('introSub');
     if (sub) sub.textContent = 'You have nothing but your hands. The woods have everything else.';
   } else {
-    el.innerHTML = '<span><b>W A S D</b>move</span><span><b>double-tap W</b>run</span><span><b>Space</b>jump</span><span><b>drag</b>look</span><span><b>E</b>use</span><span><b>C</b>craft</span><span><b>F</b>eat</span><span><b>M</b>sound</span>';
+    el.innerHTML = '<span><b>W A S D</b>move</span><span><b>double-tap W</b>run</span><span><b>Space</b>jump</span><span><b>click + move</b>look</span><span><b>Esc</b>release mouse</span><span><b>E</b>use</span><span><b>C</b>craft</span><span><b>F</b>eat</span><span><b>M</b>sound</span>';
   }
 }
 
@@ -73,6 +81,7 @@ function setInputMode(mode) {
   if (TouchUI.mode === mode) return;
   TouchUI.mode = mode;
   document.body.classList.toggle('touch', mode === 'touch');
+  if (mode === 'touch') releasePointerLook();
   if (mode !== 'touch') {
     TouchUI.joyId = null; TouchUI.joyX = 0; TouchUI.joyY = 0; TouchUI.joyLen = 0;
     const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = '';
@@ -119,6 +128,11 @@ function setupUI() {
     refreshUI();
     if (TouchUI.mode === 'desktop') canvas.focus && canvas.focus();
     window.setTimeout(() => { toast('The woods are quiet. Somewhere, a dog barks.', 'leaf'); }, 700);
+    window.setTimeout(() => {
+      if (G.state === 'playing' && !G.modal && TouchUI.mode === 'desktop' && !TouchUI.forced && !TouchUI.locked && !TouchUI.lockUsed && document.hasFocus()) {
+        pushToast({ text: 'Click the world to capture the mouse · Esc frees it', t: 3.4, life: 3.4, small: true });
+      }
+    }, 2100);
   };
   window.__startExperience = startExperience;
   startBtn.addEventListener('click', (e) => { e.stopPropagation(); startExperience(); });
@@ -197,10 +211,47 @@ function setupUI() {
     if (TouchUI.debug) handleDebugKey(e);
   });
   window.addEventListener('keyup', (e) => { TouchUI.keys[e.code] = false; });
-  window.addEventListener('blur', () => { TouchUI.keys = {}; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.runLatch = false; TouchUI.fwdTapAt = 0; Input.dragging = false; Input.moveX = 0; Input.moveZ = 0; });
+  window.addEventListener('blur', () => {
+    TouchUI.keys = {}; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.runLatch = false; TouchUI.fwdTapAt = 0;
+    Input.dragging = false; Input.moveX = 0; Input.moveZ = 0;
+    canvas.classList.remove('dragging');
+    releasePointerLook();
+  });
 
   // ------------------------------ mouse look / wheel ------------------------
-  let lastMouse = { x: 0, y: 0 };
+  let lastMouse = { x: 0, y: 0, id: null };
+  const syncPointerLook = () => {
+    const locked = document.pointerLockElement === canvas && TouchUI.mode === 'desktop' && !TouchUI.forced;
+    if (locked === TouchUI.locked) return;
+    const wasLocked = TouchUI.locked;
+    TouchUI.locked = locked;
+    canvas.classList.toggle('locked', locked);
+    document.body.classList.toggle('pointer-locked', locked);
+    if (locked) {
+      TouchUI.lockUsed = true;
+      if (lastMouse.id !== null && canvas.hasPointerCapture && canvas.hasPointerCapture(lastMouse.id)) {
+        try { canvas.releasePointerCapture(lastMouse.id); } catch (err) { }
+      }
+      lastMouse.id = null;
+      Input.dragging = false; canvas.classList.remove('dragging');
+      TouchUI.lockSkip = true; // discard the cursor-jump sample browsers emit on lock
+    } else {
+      TouchUI.lockSkip = false;
+      // Esc released the mouse mid-game: offer a quiet reminder, but never nag when a sheet took focus
+      if (wasLocked && G.state === 'playing' && !G.modal && TouchUI.mode === 'desktop' && !TouchUI.forced && document.hasFocus()) {
+        pushToast({ text: 'Mouse released · click the world to look again', t: 2.8, life: 2.8, small: true });
+      }
+    }
+  };
+  document.addEventListener('pointerlockchange', syncPointerLook);
+  document.addEventListener('pointerlockerror', () => { TouchUI.lockSkip = false; });
+  document.addEventListener('mousemove', (e) => {
+    if (!TouchUI.locked || TouchUI.mode !== 'desktop' || document.pointerLockElement !== canvas) return;
+    if (TouchUI.lockSkip) { TouchUI.lockSkip = false; return; }
+    if (typeof e.movementX === 'number' && typeof e.movementY === 'number') {
+      Input.lookDX += e.movementX; Input.lookDY += e.movementY;
+    }
+  });
   canvas.addEventListener('pointerdown', (e) => {
     if (G.state !== 'playing' || G.modal) return;
     if (e.pointerType === 'touch') {
@@ -211,9 +262,17 @@ function setupUI() {
     } else {
       if (e.button !== 0 || TouchUI.forced) return;
       setInputMode('desktop');
-      Input.dragging = true; lastMouse.x = e.clientX; lastMouse.y = e.clientY;
+      if (TouchUI.locked) return;
+      // Start the drag fallback first; a successful pointer lock cancels it in syncPointerLook.
+      Input.dragging = true; lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.id = e.pointerId;
       canvas.classList.add('dragging');
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+      if (canvas.requestPointerLock) {
+        try {
+          const p = canvas.requestPointerLock();
+          if (p && typeof p.catch === 'function') p.catch(() => { });
+        } catch (err) { }
+      }
     }
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -222,7 +281,7 @@ function setupUI() {
       const dx = e.clientX - TouchUI.lookLastX, dy = e.clientY - TouchUI.lookLastY;
       TouchUI.lookLastX = e.clientX; TouchUI.lookLastY = e.clientY;
       Input.lookDX += dx * 1.3; Input.lookDY += dy * 1.3;
-    } else if (Input.dragging) {
+    } else if (!TouchUI.locked && Input.dragging) {
       const dx = e.clientX - lastMouse.x, dy = e.clientY - lastMouse.y;
       lastMouse.x = e.clientX; lastMouse.y = e.clientY;
       Input.lookDX += dx; Input.lookDY += dy;
@@ -230,7 +289,8 @@ function setupUI() {
   });
   const endCanvasPointer = (e) => {
     if (e.pointerType === 'touch') { if (TouchUI.lookId === e.pointerId) TouchUI.lookId = null; }
-    else if (Input.dragging) { Input.dragging = false; canvas.classList.remove('dragging'); }
+    else if (Input.dragging) { Input.dragging = false; lastMouse.id = null; canvas.classList.remove('dragging'); }
+    else if (e.pointerType !== 'touch' && lastMouse.id === e.pointerId) lastMouse.id = null;
   };
   canvas.addEventListener('pointerup', endCanvasPointer);
   canvas.addEventListener('pointercancel', endCanvasPointer);
@@ -306,6 +366,8 @@ function clearInputs() {
   TouchUI.runLatch = false; TouchUI.fwdTapAt = 0;
   Input.moveX = 0; Input.moveZ = 0; Input.sprint = false; Input.lookDX = 0; Input.lookDY = 0; Input.jumpPressed = false; Input.dragging = false;
   TouchUI.joyId = null; TouchUI.joyX = 0; TouchUI.joyZ = 0; TouchUI.joyLen = 0; TouchUI.lookId = null;
+  releasePointerLook(); // sheets via C/Tab and the ending hand the cursor back (callers set G.modal first)
+  const c = R && R.canvas; if (c) c.classList.remove('dragging');
   const knob = document.getElementById('joyKnob'); if (knob) knob.style.transform = 'translate(0px, 0px)';
 }
 

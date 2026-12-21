@@ -26,13 +26,16 @@ On a phone, open the same URL (or `?touch=1` on desktop to preview the touch UI)
 | `W` `A` `S` `D` / arrows | Move (camera-relative) |
 | Double-tap `W` (or `↑`) | Run while holding forward (`Shift` still works as a fallback) |
 | `Space` | Jump |
-| Mouse drag | Look around |
+| Click the world, then move the mouse | Look around (pointer lock captures the cursor) |
+| Mouse drag | Look around when pointer lock is unavailable |
 | Mouse wheel | Zoom camera |
 | `E` (or click the prompt) | Use / pick up / place / chop / talk |
 | `C` or `Tab` | Open the satchel & crafting sheet |
 | `F` | Eat the best food you're carrying |
 | `M` | Sound on/off |
-| `Esc` | Close the sheet |
+| `Esc` | Release the mouse / close the sheet |
+
+Pointer lock releases automatically when a sheet opens or the window loses focus; closing a sheet leaves the mouse free, so click the world again to resume mouse-look. Top-right HUD buttons need the cursor, so press `Esc` first (keyboard shortcuts like `C`, `F`, and `M` still work while captured).
 
 ### Touch
 
@@ -184,6 +187,6 @@ To enable it on the GitHub side: **Settings → Pages → Build and deployment �
 
 ## Notes
 
-- Third-person camera only; the game uses drag-to-look rather than pointer lock so it behaves the same on desktop, touch and remote sessions.
+- Third-person camera only. Desktop mouse-look uses pointer lock (click the world to capture, `Esc` releases) with drag-look as a fallback when pointer lock is unavailable; touch always uses drag-to-look.
 - Touch uses a lower pixel ratio cap (1.2 vs 1.6) and a smaller static shadow map (1024 vs 2048) for mobile GPUs.
 - Rendering: 144×144 heightfield terrain, merged static forest/rocks/grass, cached static shadow map plus a per-frame dynamic shadow map, procedural atlas tiles, particle weather/smoke/fire, and a WebAudio-only soundtrack (wind, birds, quiet pad chords, foley).

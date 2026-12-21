@@ -8,6 +8,62 @@ test.describe('Snow & Wood — input modality', () => {
     await expect(page.locator('#touchUI')).toBeHidden();
     await expect(page.locator('#introControls')).toContainText('W A S D');
     await expect(page.locator('#introControls')).toContainText('double-tap W');
+    await expect(page.locator('#introControls')).toContainText('click + move');
+    await expect(page.locator('#introControls')).toContainText('release mouse');
+  });
+
+  test('desktop click captures pointer lock for mouse-look, sheets release it, and drag stays as fallback', async ({ page }) => {
+    await loadGame(page);
+    await page.locator('#startBtn').click();
+    await page.waitForFunction(() => window.__sw.G.state === 'playing');
+    const box = await page.locator('#scene').boundingBox();
+    const cx = box.x + box.width * 0.5, cy = box.y + box.height * 0.5;
+    const look = () => page.evaluate(() => ({ yaw: window.__sw.Player.camYaw, pitch: window.__sw.Player.camPitch, locked: window.__sw.TouchUI.locked, ple: !!document.pointerLockElement, dragging: window.__sw.Input.dragging, cls: document.getElementById('scene').className }));
+    // a single click captures the cursor; no button needs to stay held to look
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__sw.TouchUI.locked && !!document.pointerLockElement, null, { timeout: 5000 });
+    const locked = await look();
+    expect(locked.dragging).toBe(false);
+    expect(locked.cls).toContain('locked');
+    // moving the mouse alone orbits the camera (first sample after capture is discarded by design)
+    await page.mouse.move(cx + 110, cy + 18, { steps: 8 });
+    await page.waitForTimeout(250);
+    const moved = await look();
+    expect(Math.abs(moved.yaw - locked.yaw)).toBeGreaterThan(0.15);
+    expect(Math.abs(moved.pitch - locked.pitch)).toBeGreaterThan(0.01);
+    // opening the satchel with C hands the cursor back without a release toast
+    await page.keyboard.press('KeyC');
+    await expect(page.locator('#modal')).toBeVisible();
+    await page.waitForFunction(() => !window.__sw.TouchUI.locked && !document.pointerLockElement, null, { timeout: 5000 });
+    expect((await look()).cls).not.toContain('locked');
+    await expect(page.locator('#toasts')).not.toContainText('Mouse released');
+    // closing the sheet does not silently trap the cursor again; the next world click re-captures
+    await page.keyboard.press('KeyC');
+    await expect(page.locator('#modal')).toBeHidden();
+    await page.waitForTimeout(250);
+    expect((await look()).locked).toBe(false);
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__sw.TouchUI.locked && !!document.pointerLockElement, null, { timeout: 5000 });
+    // releasing mid-game returns to free cursor and shows the quiet reminder
+    await page.evaluate(() => document.exitPointerLock());
+    await page.waitForFunction(() => !window.__sw.TouchUI.locked && !document.pointerLockElement, null, { timeout: 5000 });
+    await expect(page.locator('#toasts')).toContainText('Mouse released');
+    // fallback: when pointer lock is denied, press-drag still looks around
+    await page.evaluate(() => { HTMLCanvasElement.prototype.requestPointerLock = () => Promise.reject(new DOMException('denied', 'SecurityError')); });
+    const beforeDrag = (await look()).yaw;
+    await page.mouse.move(cx - 80, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 80, cy + 15, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+    const afterDrag = await look();
+    expect(afterDrag.locked).toBe(false);
+    expect(Math.abs(afterDrag.yaw - beforeDrag)).toBeGreaterThan(0.2);
+    await expectClean(page);
   });
 
   test('double-tap forward runs while forward is held; single tap walks, releasing or pulling back cancels, Shift still runs', async ({ page }) => {

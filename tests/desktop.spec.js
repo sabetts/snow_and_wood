@@ -37,7 +37,7 @@ test.describe('Snow & Wood — desktop', () => {
     await expectClean(page);
   });
 
-  test('WASD moves relative to the camera, mouse drag orbits, space jumps', async ({ page }) => {
+  test('WASD moves relative to the camera, mouse look orbits, space jumps', async ({ page }) => {
     await loadGame(page);
     await start(page);
     await page.waitForTimeout(400);
@@ -47,7 +47,7 @@ test.describe('Snow & Wood — desktop', () => {
     await page.keyboard.up('KeyW');
     const afterW = await snap(page);
     expect(afterW.pos.z).toBeLessThan(before.pos.z - 0.35);
-    // orbit with a mouse drag
+    // orbit with the mouse (first press captures pointer lock; drag is the fallback)
     const yaw0 = afterW.yaw;
     const box = await page.locator('#scene').boundingBox();
     await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.5);
