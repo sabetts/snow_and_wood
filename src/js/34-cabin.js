@@ -102,7 +102,7 @@ function rebuildCabinMesh() {
   const chinkCol = [0.72, 0.61, 0.46];
   const chinkY = (r) => rowY(r) + rowH * 0.5;
   const chinkX = (pz, r, x0, x1) => mb.box((x0 + x1) / 2, chinkY(r), pz, x1 - x0, 0.16, 0.13, TILE.DIRT, chinkCol, { uvScale: 1.3 });
-  const chinkZ = (px, r) => mb.box(px, chinkY(r), 0, 0.13, 0.16, hd * 2 + 0.52, TILE.DIRT, chinkCol, { uvScale: 1.3 });
+  const chinkZ = (px, r) => mb.box(px, chinkY(r), 0, 0.13, 0.16, hd * 2 + 0.48, TILE.DIRT, chinkCol, { uvScale: 1.3 });
   for (let n = 0; n < builtWalls; n++) {
     const [side, tier] = WALL_ORDER[n];
     const rows = tier === 0 ? [0, 1, 2, 3] : [4, 5, 6, 7];
