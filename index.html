@@ -992,8 +992,8 @@ class MeshBuilder {
         const i1 = this.vert(b, b, u0, v1, cc, tile, em);
         const i2 = this.vert(c, c, u1, v1, cc, tile, em);
         const i3 = this.vert(d, d, u1, v0, cc, tile, em);
-        if (i !== 0) this.I.push(i0, i1, i2);
-        if (i !== rings - 1) this.I.push(i0, i2, i3);
+        if (i !== rings - 1) this.I.push(i0, i1, i2);
+        if (i !== 0) this.I.push(i0, i2, i3);
       }
     }
     this.pop();
